@@ -488,7 +488,7 @@ func TestLCDServed(t *testing.T) {
 		{get("/earth/shieldedstaking/v1/stake_nullifier_tree?start=0&limit=1000"), "-"},
 		{get("/earth/shieldedstaking/v1/debt_tree?start=10&limit=500"), "-"},
 		{get("/earth/shieldedstaking/v1/validators?pagination.limit=200"), ""[:0] + "pagination.limit=200"},
-		{get("/earth/shieldedstaking/v1/positions"), "pagination.limit=100"},
+		{get("/earth/shieldedstaking/v1/groundworks_votes"), "pagination.limit=100"},
 		{get("/earth/shieldedstaking/v1/stake_nullifiers/" + hexKey), ""},
 		{get("/earth/shieldedstaking/v1/stake_tree"), ""},
 		// web app (beyond the wallets')
