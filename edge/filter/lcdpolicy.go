@@ -136,6 +136,8 @@ var lcdSpecs = []lcdSpec{
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/epoch", grpc: "/earth.shieldedstaking.v1.Query/Epoch"},
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/validators", grpc: "/earth.shieldedstaking.v1.Query/Validators", page: true},
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/groundworks_votes", grpc: "/earth.shieldedstaking.v1.Query/GroundworksVotes", page: true},
+	{method: "GET", pattern: "/earth/shieldedstaking/v1/vintage_info", grpc: "/earth.shieldedstaking.v1.Query/VintageInfo"},
+	{method: "GET", pattern: "/earth/shieldedstaking/v1/vintage_books", grpc: "/earth.shieldedstaking.v1.Query/VintageBooks", page: true},
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/snapshots/{uint}", grpc: "/earth.shieldedstaking.v1.Query/Snapshot"},
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/stake_tree", grpc: "/earth.shieldedstaking.v1.Query/StakeTree"},
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/stake_nullifier_tree", grpc: "/earth.shieldedstaking.v1.Query/StakeNullifierTree", params: map[string]string{"start": reUint, "limit": reLimit}},
