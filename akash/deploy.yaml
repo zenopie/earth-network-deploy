@@ -65,7 +65,7 @@ services:
     # built on that release. A tag is mutable and a digest is not, and on a
     # chain the difference between "the image I tested" and "an image with
     # that name" is a consensus failure.
-    image: ghcr.io/zenopie/earth-network-node@sha256:d382abb48b6d1b81555d8e56d5b7756815d82a8755cfd4bfca71cfcfbb567425  # FROM ghcr.io/zenopie/earth-network-chain@sha256:1db840f01e06e029e40d95722668d2fbe75173bb42443547663adcbb31c960d6
+    image: ghcr.io/zenopie/earth-network-node@sha256:c47ada771019827a54e983e4d99749fad3e7f1b1c94b4bc66a92d88fa8df5e96  # FROM ghcr.io/zenopie/earth-network-chain@sha256:5a4d5847bf556f4c044602636c553c35e83cca405337b8196147535979f915b8
 
     env:
       # No CHAIN_ID: the entrypoint reads it from the image's genesis.
@@ -408,7 +408,7 @@ services:
     # PLACEHOLDER (all zeros): bin/build-edge.sh --pin builds, pushes and
     # writes the real digest here (RELAUNCH.md 1.4); build-sdl.py refuses the
     # placeholder. Never a tag, and not touched by the node's digest pin.
-    image: ghcr.io/zenopie/earth-network-edge@sha256:47406d326542897b0ec266fed5b91e8f6c21c5476a9b7f813a5abba7a5548efe
+    image: ghcr.io/zenopie/earth-network-edge@sha256:c73c7842d0d9496a8e00d63749ea8d07e003a4964823846f17ff04034108f2b6
     # No command: the image's ENTRYPOINT (/earth-edge) runs as its USER,
     # uid 65532. Not root: it parses what strangers send, and earth-edge
     # refuses to start as root. build-sdl.py refuses a command or args here.
@@ -471,7 +471,7 @@ services:
   # else. The failure mode is delay, not theft.
   relayer:
     # The node's image, pinned with it by bin/build-node.sh --pin.
-    image: ghcr.io/zenopie/earth-network-node@sha256:d382abb48b6d1b81555d8e56d5b7756815d82a8755cfd4bfca71cfcfbb567425  # FROM ghcr.io/zenopie/earth-network-chain@sha256:1db840f01e06e029e40d95722668d2fbe75173bb42443547663adcbb31c960d6
+    image: ghcr.io/zenopie/earth-network-node@sha256:c47ada771019827a54e983e4d99749fad3e7f1b1c94b4bc66a92d88fa8df5e96  # FROM ghcr.io/zenopie/earth-network-chain@sha256:5a4d5847bf556f4c044602636c553c35e83cca405337b8196147535979f915b8
     command:
       - /usr/local/bin/relayer.sh
     env:
