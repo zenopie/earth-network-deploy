@@ -35,7 +35,6 @@ set -euo pipefail
 . "$(dirname "$0")/drop-root.sh"
 
 EARTH_HOME="${EARTH_HOME:-/data}"
-CHAIN_ID="${CHAIN_ID:-earth-1}"
 MONIKER="${MONIKER:-earth-node}"
 # The floor below which this node will not relay a transaction. Per-node config,
 # not a chain parameter — there is no fee module, so the network's effective
@@ -144,6 +143,13 @@ VALIDATOR_BONDED="${VALIDATOR_BONDED:-100000000uerth}"
 
 say() { printf '[entrypoint] %s\n' "$*"; }
 die() { printf '[entrypoint] FATAL: %s\n' "$*" >&2; exit 1; }
+
+# The chain id is the release genesis's, never a setting: one value, in the
+# chain repo's networks/genesis/chain.json. build-genesis.sh writes the file
+# with two-space indentation, so the top-level chain_id is this line.
+[ -f "$GENESIS_SRC" ] || die "$GENESIS_SRC is missing from the image"
+CHAIN_ID="$(sed -n 's/^  "chain_id": "\([^"]*\)",\{0,1\}$/\1/p' "$GENESIS_SRC" | head -1)"
+[ -n "$CHAIN_ID" ] || die "no chain_id in $GENESIS_SRC"
 
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'

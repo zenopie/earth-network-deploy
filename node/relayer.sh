@@ -30,7 +30,9 @@ fi
 : "${COUNTERPARTY_RPC:?set COUNTERPARTY_RPC when ENABLED=true}"
 : "${RELAYER_MNEMONIC:?set RELAYER_MNEMONIC when ENABLED=true}"
 
-CHAIN_ID="${CHAIN_ID:-earth-1}"
+# The chain id is the release genesis's (node/entrypoint.sh reads it the same way).
+CHAIN_ID="$(sed -n 's/^  "chain_id": "\([^"]*\)",\{0,1\}$/\1/p' /etc/earth/genesis.json | head -1)"
+: "${CHAIN_ID:?no chain_id in /etc/earth/genesis.json}"
 EARTH_RPC="${EARTH_RPC:-http://node:26657}"
 # Must be >= the node's minimum-gas-prices (MIN_GAS_PRICES in the SDL, 0.005uerth).
 # Defaulted a little above it so a small bump on the node side does not silently

@@ -68,10 +68,7 @@ services:
     image: ghcr.io/zenopie/earth-network-node@sha256:d382abb48b6d1b81555d8e56d5b7756815d82a8755cfd4bfca71cfcfbb567425  # FROM ghcr.io/zenopie/earth-network-chain@sha256:1db840f01e06e029e40d95722668d2fbe75173bb42443547663adcbb31c960d6
 
     env:
-      # The relaunch genesis's chain id (chain repo networks/genesis/chain.json).
-      # Changing it means bin/build-sdl.py (EXPECTED_CHAIN_ID) and the
-      # backend's EARTH_CHAIN_ID too.
-      - CHAIN_ID=earth-1
+      # No CHAIN_ID: the entrypoint reads it from the image's genesis.
       - MONIKER=earth-akash-validator
       # Free transactions mean free spam. Per-node config, not a chain parameter,
       # so this is a restart to change and not a governance vote. ~500uerth on a

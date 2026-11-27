@@ -61,16 +61,15 @@ assert not args.genesis or want_valkey, "--genesis only applies with --validator
 assert not want_nodekey or (fullnode and want_valkey), \
     "--node-key only applies with --fullnode --validator-key"
 
-# The chain id every SDL here must carry: the relaunch genesis's (chain repo
-# networks/genesis/chain.json). Kept as earth-1; the new consensus key, not a new
-# id, is what keeps the old chain's signatures from counting against this one.
-EXPECTED_CHAIN_ID = "earth-1"
 # launch/launch.json, the launch identities the chain repo's ceremony took
 # (--launch): the consensus pubkey the launch genesis's one gentx names, which
 # --validator-key requires (change it only together with a new gentx), and the
 # keys that signed an earlier earth-1, whose signatures at the same heights
 # under the same chain id are double-sign evidence: never again.
 LAUNCH = json.load(open(os.path.join(repo, "launch/launch.json")))
+# The chain id: launch.json's, this repo's one copy of it. The node and the
+# relayer read theirs from the image's genesis, so an SDL carries none.
+EXPECTED_CHAIN_ID = LAUNCH["chain_id"]
 
 
 def ed25519_pub(text, what):
@@ -288,7 +287,10 @@ if fullnode:
             pin = open(os.path.join(repo, "akash/genesis.sha256")).read().split()[0]
             assert hashlib.sha256(graw).hexdigest() == pin, (
                 "--genesis %s does not hash to akash/genesis.sha256" % args.genesis)
-            gtx = json.loads(graw)["app_state"]["genutil"]["gen_txs"]
+            gjson = json.loads(graw)
+            assert gjson["chain_id"] == EXPECTED_CHAIN_ID, (
+                "--genesis is chain %s, launch.json says %s" % (gjson["chain_id"], EXPECTED_CHAIN_ID))
+            gtx = gjson["app_state"]["genutil"]["gen_txs"]
             gpubs = [m.get("pubkey", {}).get("key") for t in gtx for m in t["body"]["messages"]]
             assert raw in {base64.b64decode(g or "") for g in gpubs}, (
                 "the pinned genesis's gentx names %s, not this key" % gpubs)
@@ -338,7 +340,9 @@ for svc in svcs:
     for k, v in envmap(svc).items():
         assert not ("<" in v and ">" in v), f"{svc}: {k}={v} is an unfilled placeholder"
 
-assert n.get("CHAIN_ID") == EXPECTED_CHAIN_ID, (n.get("CHAIN_ID"), EXPECTED_CHAIN_ID)
+assert "CHAIN_ID" not in n, (
+    "node env sets CHAIN_ID: the node reads its chain id from the image's "
+    "genesis (launch.json chain_id is %s)" % EXPECTED_CHAIN_ID)
 
 # BD-1: RESET_ON_GENESIS_MISMATCH=1 wipes config/ and data/ when the volume's
 # genesis differs from the image's. On the only node that is the whole chain.
@@ -535,7 +539,7 @@ print("edge:        rpc/lcd -> %s, %s  GOMAXPROCS=%s GOMEMLIMIT=%s backend reser
       "yes" if e.get("EDGE_BACKEND_AUTH_SHA256") else "NO"))
 print("index:        events=%d IBC packet keys, simulation_gas_limit=%s" % (
       len(n["EARTHD_INDEX_EVENTS"].split()), n["EARTHD_WASM_SIMULATION_GAS_LIMIT"]))
-print("DEV_INIT:   ", n["DEV_INIT"], " CHAIN_ID:", n["CHAIN_ID"], " MIN_GAS:", n.get("MIN_GAS_PRICES"),
+print("DEV_INIT:   ", n["DEV_INIT"], " CHAIN_ID:", EXPECTED_CHAIN_ID, " MIN_GAS:", n.get("MIN_GAS_PRICES"),
       " mempool.max-txs:", n.get("EARTHD_MEMPOOL_MAX_TXS"))
 print("limits:       query_gas=%s rpc_conns=%s rpc_subs=%s api_conns=%s rpc_unsafe=%s" % (
       n["EARTHD_QUERY_GAS_LIMIT"], n["EARTHD_RPC_MAX_OPEN_CONNECTIONS"],

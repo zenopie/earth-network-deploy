@@ -44,7 +44,7 @@ esac
 [[ "$PIN" =~ ^[0-9a-f]{64}$ ]] || { echo "akash/genesis.sha256 is not a sha256: $PIN" >&2; exit 1; }
 
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
-WANT_CHAIN_ID="$(sed -n 's/^ *- CHAIN_ID=//p' "$HERE/akash/deploy.yaml" | head -1)"
+WANT_CHAIN_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["chain_id"])' "$HERE/launch/launch.json")"
 FAIL=0
 
 check() {  # <label> <file>
@@ -92,7 +92,7 @@ def placeholder(msg):
     else:
         print("FAIL  " + msg); ok = False
 if cid != sys.argv[2]:
-    print("FAIL  chain_id %s, but akash/deploy.yaml says CHAIN_ID=%s" % (cid, sys.argv[2])); ok = False
+    print("FAIL  chain_id %s, but launch/launch.json says chain_id %s" % (cid, sys.argv[2])); ok = False
 when = datetime.datetime.fromisoformat(t.replace("Z", "+00:00"))
 if when < datetime.datetime.now(datetime.timezone.utc):
     # Emission and the POL burn are prorated from genesis_time: a past time
