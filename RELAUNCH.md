@@ -474,7 +474,13 @@ At `genesis_time`:
 2. Full history: `/block_results?height=1` answers.
 3. The indexer follows (`/privacy/status`).
 4. **Fund the gas wallet** from the validator's operator account, with transparent
-   ERTH, from the operator's machine. Import the operator key there once, typing
+   ERTH, from the operator's machine.
+
+       bin/fund-gas-wallet.sh <amount ERTH> --dry-run    # then without --dry-run
+
+   It reads only `VALIDATOR_MNEMONIC` from `.env` into a throwaway keyring that is
+   deleted on exit, sends to the wallet the backend's `/health` names, and waits for
+   code 0 in the block. The manual route below does the same with the OS keyring. Import the operator key there once, typing
    `VALIDATOR_MNEMONIC` at the prompt (never into a file or a shell argument), and
    check the address:
 
