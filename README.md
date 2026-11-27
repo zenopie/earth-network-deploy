@@ -9,15 +9,15 @@ and a generic image with a minimal entrypoint that lets anyone run a node. Nothi
 here is needed to *join* the network; it is only needed to operate this deployment.
 That includes our node image (`node/`: key injection, the keyless guard, refusing a
 foreign genesis, cosmovisor, the relayer), built `FROM` the chain image by digest,
-the request filter in front of the public RPC and LCD (`edge/`), and earth-1's launch
+the request filter in front of the public RPC and LCD (`edge/`), and the chain's launch
 identities (`launch/launch.json`, the input to the chain's ceremony script): this
 operator's infrastructure and decisions, not node software, so they live here.
 
-    RELAUNCH.md             the runbook for launching earth-1 from a fresh genesis
+    RELAUNCH.md             the runbook for launching the chain from a fresh genesis
     akash/deploy.yaml       the deployed unit (node, edge filter, cloudflared, relayer)
     node/                   the node image: Dockerfile FROM the chain image (base.pin),
                             entrypoint.sh, relayer.sh, drop-root.sh, entrypoint_test.sh
-    launch/launch.json      earth-1's launch identities (operator, consensus pubkey,
+    launch/launch.json      the launch identities (chain id, operator, consensus pubkey,
                             accounts to remove, consensus keys never to reuse)
     edge/                   earth-edge, the request filter: its own Go module and image
     edge/conformance/       its checks against CometBFT, grpc-gateway and the chain's
@@ -55,7 +55,7 @@ chain's state**. A pod that is not Ready (crash-looping, or sleeping until
 
 ## One node
 
-earth-1 runs one node: the validator, which is also the full-history node behind
+The chain runs one node: the validator, which is also the full-history node behind
 rpc.erth.network and lcd.erth.network, and the RPC the privacy indexer reads
 `block_results` from. The public reaches its RPC and LCD only through `edge`, the
 request filter in the same lease (akash/README.md, "Public RPC and LCD"). It never prunes and never state syncs, so its 200Gi data volume

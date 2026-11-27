@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Run the chain repo's launch ceremony with earth-1's launch identities.
+# Run the chain repo's launch ceremony with the launch identities.
 #
 #   bin/ceremony.sh <chain checkout> --genesis-time <RFC3339, UTC> \
 #       --memo-peer <node id>@<host>:26656 --moniker <name>

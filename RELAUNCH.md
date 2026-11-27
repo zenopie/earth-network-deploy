@@ -1,10 +1,10 @@
-# Relaunch runbook: earth-1 from a fresh genesis
+# Relaunch runbook: the chain from a fresh genesis
 
 The privacy chain (shielded ERTH and ANML as Orchard-style notes, handles, private
 personhood, private staking with one stake note per validator) launches from a new
 genesis. No state migrates and there are no upgrade handlers. This is the one runbook
 for it: the order of operations, the check at each step, and what to do when a step
-fails.
+fails. It was last run for **earth-2** on 2026-11-27.
 
 Run the steps in order. Each **Check** must pass before the next step.
 
@@ -12,18 +12,17 @@ Run the steps in order. Each **Check** must pass before the next step.
 
 | | |
 | --- | --- |
-| Chain id | `earth-1`, kept. Nothing from any earlier earth-1 carries over. |
-| Chain | Nothing running. The last earth-1 lease (`1790678074849`) closed on 2026-10-01, and the v1.0.0 staging lease (`1790917587362`) closed before its genesis on 2026-10-02. v1.0.0 never ran. |
-| Validator operator account | `earth1n6amvkgfrrgy6ulhurewnm0endkgye69fkcapr`, made 2026-10-04 by `bin/rotate-launch-keys.sh` (do not re-run it: it replaces this key). Its mnemonic is `VALIDATOR_MNEMONIC` in this repo's `.env`. It replaces `earth14e6sqtf5y7mtzwykqreewe9kg3w94t0f25d54a`. |
-| Consensus key | `PRIV_VALIDATOR_KEY_B64` in `.env`, pubkey `PGqvPN4CxEkxvvh3tSBX0SGeBgjMdqQwZkdHt8FRLm4=`. Generated 2026-10-02 and never signed a block, so it is safe to use. The old chain's key (`90603989…`) must never sign again: its public signatures at the same heights under the same chain id would be double-sign evidence. |
-| Node key | `NODE_KEY_B64` in `.env`; fixes the node id joiners dial. |
+| Chain id | `earth-2` (`launch/launch.json` `chain_id`). earth-1 ended on 2026-11-22: its lease `1791371085529` closed on insufficient funds and its volume, the only copy of its state, went with it. |
+| Chain | `v1.3.1`, genesis `ac972635…`, `genesis_time` 2026-11-27T05:00:00Z. Validator lease `1795749294075` (provider `akash15ksejj7g4su7ljufsg0a8eglvkje94z8qsh68a`), `.env` `DSEQ`. |
+| Validator operator account | `earth1n6amvkgfrrgy6ulhurewnm0endkgye69fkcapr`, made 2026-10-04 by `bin/rotate-launch-keys.sh` (do not re-run it: it replaces this key). Its mnemonic is `VALIDATOR_MNEMONIC` in this repo's `.env`. |
+| Consensus key | `PRIV_VALIDATOR_KEY_B64` in `.env`, pubkey `PGqvPN4CxEkxvvh3tSBX0SGeBgjMdqQwZkdHt8FRLm4=`. It signed earth-1 too, which is safe under a new chain id. Under `earth-2` it must never sign heights 1.. again (section 9). |
+| Node key | `NODE_KEY_B64` in `.env`; fixes the node id (`6ad7347a…`) joiners dial. |
 | Gas wallet | `earth13ysugyz4la7kfrmgsfdhk203ujt0jgcpw2avmg`. Its mnemonic is `GAS_WALLET_MNEMONIC` in the backend repo's `.env`. It is not in genesis; the validator funds it after launch (section 6). |
-| Backend | v3.0.0 on lease `1790918719150` (provider `akash1aaul837r7en7hpk9wv2svg8u78fdq0t2j2e82z`), idle. Replaced in section 4. |
-| Web | v2.0.0 on lease `1787052820013`, served at `erth.network`. Redeployed in section 5. |
-| `akash/genesis.sha256` | Pins `acb96128…`, the chain repo's `networks/genesis.json` at `6d3500a`, a **pre-ceremony** genesis that is already stale: the chain repo's genesis is `455d5aae…` at `678c1f9` (4 MiB blocks), and it will change again with every chain commit that touches genesis inputs until the ceremony. So `bin/check-genesis.sh --chain` FAILS the pin now, with or without `--allow-placeholder`; that is expected. Nothing is pinned until the ceremony's genesis exists: section 2, step 4 writes its sha256 here, and from then on the pin and the launch tag's `genesis.json` must match. |
-| Launch identities | `launch/launch.json`: the operator, its consensus pubkey, the placeholder accounts the ceremony removes and the consensus key never to reuse. The chain repo holds none of them: its `scripts/ceremony.sh` takes this file (`--launch`, via `bin/ceremony.sh`), and `bin/check-genesis.sh` and `bin/build-sdl.py` read it. |
-| Node image | Not built. The chain image is generic (earthd, the release genesis, a minimal entrypoint); our runtime (keys from `.env`, the keyless guard, refusing a foreign genesis, cosmovisor, the relayer) is `node/` here, an image built `FROM` the chain release's image by digest (`node/base.pin`). `akash/deploy.yaml` carries the all-zero placeholder for `ghcr.io/zenopie/earth-network-node` on `node` and `relayer`, refused by every release build; section 2, step 4 builds and pins it (gate 1.5). |
-| Edge image | Not built. `akash/deploy.yaml` carries the all-zero placeholder digest for `ghcr.io/zenopie/earth-network-edge`, which every build that pins the node refuses; section 1.4 builds, pushes and pins it. `edge/conformance/chain.pin` names chain `678c1f9` (privacy/orchard, not yet pushed: fetch with `EARTH_CHAIN_SRC`). |
+| Backend | v3.3.1 on lease `1795749476342` (provider `akash1aaul837r7en7hpk9wv2svg8u78fdq0t2j2e82z`). |
+| Web | v2.1.1 on lease `1787052820013`, served at `erth.network`. |
+| Funding | Console moves the account balance into every lease's escrow by itself; a lease dies only when the **account** balance reaches zero. Keep it funded (or turn on Auto Top-Up on the billing page). |
+| Launch identities | `launch/launch.json`: the chain id, the operator, its consensus pubkey, the placeholder accounts the ceremony removes and the consensus keys never to reuse. The chain repo holds none of them: its `scripts/ceremony.sh` takes this file (`--launch`, via `bin/ceremony.sh`), and `bin/check-genesis.sh` and `bin/build-sdl.py` read it. |
+| Images | Node and edge built by the `images` workflow and pinned with `bin/build-node.sh --pin-built <rev>` / `bin/build-edge.sh --pin-built <rev>` (no local docker needed). |
 
 **One node.** The validator is also the full-history node: it serves
 `rpc.erth.network` and `lcd.erth.network` through its tunnel, and the privacy indexer
@@ -219,7 +218,7 @@ akash/README.md, "The backend's credential".)
    if you want it to resolve; the port in the memo stays `26656` and is not the one to
    dial. Say so in the join docs (section 6.6).
 3. Confirm in `networks/genesis.json`:
-   - `chain_id` `earth-1`, `genesis_time` as chosen, one gentx: operator
+   - `chain_id` as in `launch/launch.json`, `genesis_time` as chosen, one gentx: operator
      `earthvaloper1…` of `earth1n6amv…`, pubkey `PGqvPN4C…`;
    - no balance but the validator's and the module accounts';
    - genesis account numbers are not offset (audit X-1 accepted: the earlier
@@ -404,7 +403,7 @@ grant history.
    `v1.0.0` is not blocked; a new tag name is still clearer): those cannot check the
    relaunch `MsgRegister`, so until this bump no backend release can be tagged. Commit,
    tag the backend release, and let CI build it.
-2. **SDL** (`deploy/akash/deploy.yaml`): `EARTH_CHAIN_ID=earth-1`,
+2. **SDL** (`deploy/akash/deploy.yaml`; the chain id is `config.py`'s constant):
    `INDEXER_RPC_URL=https://rpc.erth.network:443` (CometBFT RPC on the validator),
    `INDEXER_START_HEIGHT=0`, `INDEX_DB=/app/state/privacy_index.db`. The indexer refuses
    a different chain id or block hash behind its RPC.
@@ -487,7 +486,7 @@ At `genesis_time`:
 
        earthd tx bank send earth1n6amvkgfrrgy6ulhurewnm0endkgye69fkcapr \
          earth13ysugyz4la7kfrmgsfdhk203ujt0jgcpw2avmg <amount>uerth \
-         --from operator --keyring-backend os --chain-id earth-1 --node https://rpc.erth.network:443 \
+         --from operator --keyring-backend os --chain-id earth-2 --node https://rpc.erth.network:443 \
          --gas auto --gas-adjustment 1.5 --gas-prices 0.005uerth
 
    Then `earthd query tx <hash>`: code 0 there, not just at broadcast. The backend's
@@ -666,21 +665,24 @@ governance; then cosmovisor's `current` outranks the image.
   fresh genesis with a new `genesis_time` can be cheaper; ask first.
 - **The validator's volume is lost** (the provider disappears or loses the disk, or
   the lease closes on escrow or by mistake): **the chain is lost.** That volume is
-  the only copy of earth-1's state and blocks. There is no second node, no snapshot
+  the only copy of the chain's state and blocks. There is no second node, no snapshot
   off the lease (the state-sync snapshots live on the same volume), and the indexer
   holds note and nullifier rows, not app state. A new lease is **not** a recovery:
   with `.env`'s keys it would join the image genesis at height 0 and produce a
   different chain under the same chain id, with every balance and registration gone.
-  - **Never sign heights 1.. again with `PGqvPN4C…` under `earth-1`.** The original
+  - **Never sign heights 1.. again with `PGqvPN4C…` under `earth-2`.** The original
     blocks at those heights carry that key's signatures; a second set is double-sign
     evidence against the only validator, and it tells every wallet and the indexer
     that history changed (the indexer halts on the block-hash mismatch). Starting
-    over means a new genesis, a new `genesis_time` and a **new consensus key** (add
+    over means a new genesis, a new `genesis_time` and either a **new chain id**
+    (what earth-2 did: `chain_id` in `launch/launch.json` and the chain repo's
+    `networks/genesis/chain.json`, plus each repo's one constant) or a **new
+    consensus key** (add
     `PGqvPN4C…` to `used_consensus_keys` in `launch/launch.json`, which
     `bin/build-sdl.py`, `bin/check-genesis.sh` and the chain's `scripts/ceremony.sh`
     all read, and set `consensus_pubkey` to the new key), decided by a human, not a
     script.
-  - So protect the volume: keep the escrow funded, never close this lease, and check
+  - So protect the volume: keep the Console account funded, never close this lease, and check
     the disk (section 3).
 - **Two nodes and the consensus key.** Never run two nodes holding the consensus key.
   `--fullnode` does not remove a key already on a volume: a former validator's volume

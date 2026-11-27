@@ -1,4 +1,4 @@
-# Akash SDL — earth-1's validator: the node, its request filter (edge), its
+# Akash SDL — the chain's validator: the node, its request filter (edge), its
 # Cloudflare tunnel, the relayer.
 #
 # PRIVACY RELAUNCH (fresh genesis, see RELAUNCH.md at the repo root). What
@@ -8,7 +8,7 @@
 # genesis has no IBC clients. The genesis sha this lease must run is pinned in
 # akash/genesis.sha256.
 #
-# ONE NODE. This lease is earth-1's validator AND its full-history (archive)
+# ONE NODE. This lease is the chain's validator AND its full-history (archive)
 # RPC node: rpc.erth.network and lcd.erth.network are served from it through
 # its tunnel, and the privacy indexer (earth-network-backend) reads
 # block_results from rpc.erth.network starting at height 1. So this node keeps
@@ -115,7 +115,7 @@ services:
       # --- peers ------------------------------------------------------------
       # No state sync, deliberately: this node holds the history from block 1.
       # STATESYNC_* would floor it at the trust height. No peers either: it is
-      # earth-1's only node, and an explicitly empty value says so.
+      # the chain's only node, and an explicitly empty value says so.
       - PERSISTENT_PEERS=
       #
       # The consensus key the genesis gentx names, and the node key that fixes
@@ -125,7 +125,7 @@ services:
       #
       # NO RESET_ON_GENESIS_MISMATCH (final audit BD-1). That cutover switch made
       # the entrypoint `rm -rf` config/ and data/ whenever the volume's genesis
-      # differed from the image's. This volume is earth-1's only copy of its
+      # differed from the image's. This volume is the chain's only copy of its
       # state, so one later image with a regenerated networks/genesis.json would
       # have destroyed the chain and re-signed heights 1.. with the same key.
       # Without it a mismatch makes the entrypoint refuse to start, which is the

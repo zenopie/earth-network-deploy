@@ -64,7 +64,7 @@ assert not want_nodekey or (fullnode and want_valkey), \
 # launch/launch.json, the launch identities the chain repo's ceremony took
 # (--launch): the consensus pubkey the launch genesis's one gentx names, which
 # --validator-key requires (change it only together with a new gentx), and the
-# keys that signed an earlier earth-1, whose signatures at the same heights
+# keys that signed an earlier chain under this chain id, whose signatures at the same heights
 # under the same chain id are double-sign evidence: never again.
 LAUNCH = json.load(open(os.path.join(repo, "launch/launch.json")))
 # The chain id: launch.json's, this repo's one copy of it. The node and the
@@ -268,13 +268,13 @@ if fullnode:
         assert "priv_key" in pvk and "address" in pvk and "pub_key" in pvk, \
             "PRIV_VALIDATOR_KEY_B64 is not a priv_validator_key.json"
         # BD-11: the key must be the one the genesis names, and never one that
-        # signed an earlier earth-1. A swapped .env otherwise brings up a
+        # signed an earlier chain under this chain id. A swapped .env otherwise brings up a
         # validator with no power, or re-signs old heights with the old key.
         pub = pvk["pub_key"].get("value", "")
         raw = ed25519_pub(pub, "PRIV_VALIDATOR_KEY_B64 pub_key")
         assert raw not in USED_CONSENSUS_RAW, (
             "PRIV_VALIDATOR_KEY_B64 is a consensus key that signed an earlier "
-            "earth-1 (%s…). It must never sign again under this chain id." % pub[:8])
+            "chain under this chain id (%s…). It must never sign again under this chain id." % pub[:8])
         assert raw == EXPECTED_CONSENSUS_RAW, (
             "PRIV_VALIDATOR_KEY_B64 pubkey %s… is not the launch gentx's %s…"
             % (pub[:8], EXPECTED_CONSENSUS_PUBKEY[:8]))
@@ -318,7 +318,7 @@ if fullnode:
             "early blocks that are the whole point of replaying.")
     # Present, but allowed to be empty. A node that has to reach the network
     # needs peers, and forgetting them is the mistake this catches. But
-    # earth-1 runs ONE node -- the validator, which is also the full-history
+    # the chain runs ONE node -- the validator, which is also the full-history
     # RPC node behind rpc/lcd.erth.network -- so there is nobody to dial, and naming a dead peer only
     # produces a reconnect error every few seconds. An explicitly empty value
     # says "deliberately alone"; a missing key still says "you forgot".
@@ -349,7 +349,7 @@ assert "CHAIN_ID" not in n, (
 # Refused outright, whatever its value: a mismatch must stop the node, not
 # reset it.
 assert "RESET_ON_GENESIS_MISMATCH" not in n, (
-    "RESET_ON_GENESIS_MISMATCH is set: on earth-1's only node it can destroy all "
+    "RESET_ON_GENESIS_MISMATCH is set: on the chain's only node it can destroy all "
     "chain state on one image bump. Remove it (final audit BD-1).")
 
 # Private (unsigned) txs need the SDK's no-op app mempool; any max-txs >= 0
