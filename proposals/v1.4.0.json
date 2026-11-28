@@ -1,0 +1,18 @@
+{
+  "messages": [
+    {
+      "@type": "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade",
+      "authority": "earth10d07y265gmmuvt4z0w9aw880jnsr700jpvgrc6",
+      "plan": {
+        "name": "v1.4.0",
+        "height": "45000",
+        "info": "{\"binaries\":{\"linux/amd64\":\"https://github.com/zenopie/earth-network-chain/releases/download/v1.4.0/earthd_v1.4.0_linux_amd64.tar.gz?checksum=sha256:2c591ed6386ed230e4d982eb60016676385a96803d6a72a7944773f97426b5e8\",\"linux/arm64\":\"https://github.com/zenopie/earth-network-chain/releases/download/v1.4.0/earthd_v1.4.0_linux_arm64.tar.gz?checksum=sha256:faaec2981950e9cd927aff607a6fdc7ea494f1e2b3289a80d68db47b6c02505d\"}}"
+      }
+    }
+  ],
+  "metadata": "",
+  "deposit": "5000000uerth",
+  "title": "v1.4.0: claim a week of ANML in one claim",
+  "summary": "Upgrade to earthd v1.4.0 (tag 4c0c64d). Any unclaimed day can now be claimed for a week: MsgClaimAnmlDays claims the consecutive days up to today (1 to 7) with one zero-knowledge proof (new claim circuit, key installed by the handler) and mints one ANML per day. The one-day MsgClaimAnml is retired so every claim looks alike; wallets must update (iOS build 47+) before the upgrade height. The first claim's delay is unchanged. See CHANGELOG v1.4.0.",
+  "expedited": true
+}
