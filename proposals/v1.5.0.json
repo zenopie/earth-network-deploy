@@ -1,0 +1,18 @@
+{
+  "messages": [
+    {
+      "@type": "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade",
+      "authority": "earth10d07y265gmmuvt4z0w9aw880jnsr700jpvgrc6",
+      "plan": {
+        "name": "v1.5.0",
+        "height": "125000",
+        "info": "{\"binaries\":{\"linux/amd64\":\"https://github.com/zenopie/earth-network-chain/releases/download/v1.5.0/earthd_v1.5.0_linux_amd64.tar.gz?checksum=sha256:380d0da88a02c64bb74fdaf0caaac10f9cc5fce8e63a2217a36c0a08b1468bc4\",\"linux/arm64\":\"https://github.com/zenopie/earth-network-chain/releases/download/v1.5.0/earthd_v1.5.0_linux_arm64.tar.gz?checksum=sha256:469384630093211e0fcf41bb846db8bef4371ab10397d18e856c87f3fba1659d\"}}"
+      }
+    }
+  ],
+  "metadata": "",
+  "deposit": "5000000uerth",
+  "title": "v1.5.0: security and consensus audit fixes",
+  "summary": "Upgrade to earthd v1.5.0 (commit be3983c). Fixes private delegation atomicity (MsgDelegate runs in private ante), binds proof identity inputs into SighashFields on personhood and assembly messages, guards unplaced DSC revocations, converts DEX auction POL retirement to proportional withdrawal + ERTH buyback-and-burn with pool volume reclamping, caps halt catch-up emission to 24h, verifies proofs on ReCheckTx, fixes MsgClaimAnmlDays midnight activation bound, and hardens EndBlock metering and Barretenberg CGO bindings. Wallets must update (iOS build 49+) for v1.5.0 after voting passes. See CHANGELOG v1.5.0.",
+  "expedited": true
+}
