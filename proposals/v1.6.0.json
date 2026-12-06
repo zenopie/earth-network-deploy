@@ -1,0 +1,18 @@
+{
+  "messages": [
+    {
+      "@type": "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade",
+      "authority": "earth10d07y265gmmuvt4z0w9aw880jnsr700jpvgrc6",
+      "plan": {
+        "name": "v1.6.0",
+        "height": "168000",
+        "info": "{\"binaries\":{\"linux/amd64\":\"https://github.com/zenopie/earth-network-chain/releases/download/v1.6.0/earthd_v1.6.0_linux_amd64.tar.gz?checksum=sha256:c3311b11de84263c499b699e53ee69da4ed40712a9f1b4f52f308b4a60a3b3a8\",\"linux/arm64\":\"https://github.com/zenopie/earth-network-chain/releases/download/v1.6.0/earthd_v1.6.0_linux_arm64.tar.gz?checksum=sha256:abe479e9ba9baba7a92a15751f9211e5caf7262d785d2e1fac48ea2f10604dab\"}}"
+      }
+    }
+  ],
+  "metadata": "",
+  "deposit": "5000000uerth",
+  "title": "v1.6.0: per-vintage derth scale and zero-minimum private staking",
+  "summary": "Upgrade to earthd v1.6.0 (commit 8c4f0b4). Removes the min_delegation floor on derth (sets params.min_delegation = 0) so any positive private delegation crediting >= 1 base derth succeeds regardless of validator compounding rate. Adds per-vintage power-of-10 derth scale (auto-splitting validator books whenever a new UTC month opens with rate >= 10 so new-vintage rates stay in [1, 10) forever with zero ZK circuit changes). Wallets updated in iOS Build 55+ / Android.",
+  "expedited": true
+}
