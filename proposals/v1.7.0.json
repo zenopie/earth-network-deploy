@@ -1,0 +1,18 @@
+{
+  "messages": [
+    {
+      "@type": "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade",
+      "authority": "earth10d07y265gmmuvt4z0w9aw880jnsr700jpvgrc6",
+      "plan": {
+        "name": "v1.7.0",
+        "height": "211000",
+        "info": "{\"binaries\":{\"linux/amd64\":\"https://github.com/zenopie/earth-network-chain/releases/download/v1.7.0/earthd_v1.7.0_linux_amd64.tar.gz?checksum=sha256:b0b18ef199f62a3152baccf027fcd018e64d6461381f6154f82181a72c7abd89\",\"linux/arm64\":\"https://github.com/zenopie/earth-network-chain/releases/download/v1.7.0/earthd_v1.7.0_linux_arm64.tar.gz?checksum=sha256:5ca3cc2f0534ad560971fa4db43f15f0d07c0de047aa9277cff3034f320055aa\"}}"
+      }
+    }
+  ],
+  "metadata": "",
+  "deposit": "5000000uerth",
+  "title": "v1.7.0: flat reflexive DEX swap fee",
+  "summary": "Upgrade to earthd v1.7.0 (commit 55255b0). Introduces a flat reflexive swap fee in x/dex: one universal rate per hop across all pools that starts at params.swap_fee (0.30%) and compresses automatically once per UTC day toward params.min_swap_fee (0.02%, 2 bps) as chain-wide ERTH DEX volume grows, keeping LP-reward wash trading strictly negative-EV across the entire curve (params.swap_fee_safety_bps = 12500, 1.25x). Adds Query/SwapFee (/earth/dex/v1/swap_fee, allowlisted for CosmWasm). Fully backwards-compatible with existing wallets (no circuit or transaction format changes).",
+  "expedited": true
+}
