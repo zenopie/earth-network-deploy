@@ -63,7 +63,7 @@ var lcdSpecs = []lcdSpec{
 	// --- cosmos base ----------------------------------------------------
 	{method: "GET", pattern: "/cosmos/base/node/v1beta1/config", grpc: "/cosmos.base.node.v1beta1.Service/Config", class: "light"},
 	{method: "GET", pattern: "/cosmos/base/tendermint/v1beta1/blocks/latest", grpc: "/cosmos.base.tendermint.v1beta1.Service/GetLatestBlock", class: "light", maxResp: maxRespBlockLCD},
-	{method: "GET", pattern: "/cosmos/base/tendermint/v1beta1/blocks/{uint}", grpc: "/cosmos.base.tendermint.v1beta1.Service/GetBlockByHeight", class: "light", maxResp: maxRespBlockLCD},
+	{method: "GET", pattern: "/cosmos/base/tendermint/v1beta1/blocks/{uint}", grpc: "/cosmos.base.tendermint.v1beta1.Service/GetBlockByHeight", class: "light", maxResp: maxRespBlockLCD, shed: "lcd-block"},
 	{method: "GET", pattern: "/cosmos/base/tendermint/v1beta1/node_info", grpc: "/cosmos.base.tendermint.v1beta1.Service/GetNodeInfo", class: "light"},
 	{method: "GET", pattern: "/cosmos/base/tendermint/v1beta1/syncing", grpc: "/cosmos.base.tendermint.v1beta1.Service/GetSyncing", class: "light"},
 	// cosmpy (the backend's gas grants) reads the block gas limit here after
@@ -115,6 +115,7 @@ var lcdSpecs = []lcdSpec{
 	{method: "GET", pattern: "/earth/dex/v1/liquidity_auction", grpc: "/earth.dex.v1.Query/LiquidityAuction"},
 	{method: "GET", pattern: "/earth/dex/v1/liquidity_auction/bid/{addr}", grpc: "/earth.dex.v1.Query/AuctionBid"},
 	{method: "GET", pattern: "/earth/dex/v1/pol_burns", grpc: "/earth.dex.v1.Query/PolBurns"},
+	{method: "GET", pattern: "/earth/dex/v1/swap_fee", grpc: "/earth.dex.v1.Query/SwapFee"},
 	{method: "GET", pattern: "/earth/dex/v1/simulate_swap_exact_in", grpc: "/earth.dex.v1.Query/SimulateSwapExactIn", params: map[string]string{
 		"offer_denom": reDenom, "offer_amount": `^[0-9]{1,40}$`, "ask_denom": reDenom}},
 	{method: "GET", pattern: "/earth/earth/v1/burns", grpc: "/earth.earth.v1.Query/Burns"},
@@ -208,8 +209,8 @@ func buildLCDRoutes() []*lcdRoute {
 		}
 		rt.grpc, rt.page, rt.maxResp = s.grpc, s.page, s.maxResp
 		if s.shed != "" {
-			if s.maxResp == 0 || !strings.HasSuffix(s.pattern, "/{hash}") {
-				panic("lcdpolicy: shed needs a ceiling and a trailing {hash}: " + s.pattern)
+			if s.maxResp == 0 || (!strings.HasSuffix(s.pattern, "/{hash}") && !strings.HasSuffix(s.pattern, "/{uint}")) {
+				panic("lcdpolicy: shed needs a ceiling and a trailing {hash} or {uint}: " + s.pattern)
 			}
 			rt.shed = s.shed
 		}

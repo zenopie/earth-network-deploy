@@ -518,6 +518,7 @@ func TestLCDServed(t *testing.T) {
 		{get("/earth/dex/v1/liquidity_auction"), ""},
 		{get("/earth/dex/v1/liquidity_auction/bid/" + addr), ""},
 		{get("/earth/dex/v1/pol_burns"), ""},
+		{get("/earth/dex/v1/swap_fee"), ""},
 		{get("/earth/earth/v1/burns"), ""},
 		{get("/earth/personhood/v1/caretaker_voter_count"), ""},
 		{get("/earth/personhood/v1/registration_countries"), ""},

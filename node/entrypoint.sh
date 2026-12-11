@@ -564,8 +564,11 @@ fi
 # removes it from this host afterwards — leaving it behind means the key you
 # just moved is still sitting on the machine you moved it off.
 if [ -n "${PRIV_VALIDATOR_LADDR:-}" ]; then
-  sed_inplace "s|^priv_validator_laddr = .*|priv_validator_laddr = \"$PRIV_VALIDATOR_LADDR\"|" \
-    "$EARTH_HOME/config/config.toml"
+  if [ -n "${PRIV_VALIDATOR_KEY_B64:-}" ]; then
+    echo "refusing to start: PRIV_VALIDATOR_LADDR and PRIV_VALIDATOR_KEY_B64 are both set" >&2
+    exit 1
+  fi
+  set_config priv_validator_laddr "$PRIV_VALIDATOR_LADDR" "$EARTH_HOME/config/config.toml"
   say "remote signer expected at $PRIV_VALIDATOR_LADDR"
 fi
 

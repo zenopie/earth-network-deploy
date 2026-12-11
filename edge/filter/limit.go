@@ -124,6 +124,16 @@ func (c *class) acquire(ctx context.Context, backend bool, client uint64) func()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if w.slot != slotNone { // granted as the wait ended
+		if ctx.Err() != nil {
+			if w.slot == slotReserved {
+				c.resUsed--
+			} else {
+				c.pubUsed--
+			}
+			c.forget(backend, client)
+			c.dispatch()
+			return nil
+		}
 		return c.releaser(w.slot, backend, client)
 	}
 	for i, q := range c.queue {

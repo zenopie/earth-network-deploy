@@ -144,7 +144,11 @@ func rpcFwdOpts(call rpcCall) fwdOpts {
 		}
 		return o
 	case "block":
-		return fwdOpts{maxResp: maxRespBlock}
+		o := fwdOpts{maxResp: maxRespBlock}
+		if h := call.args["height"]; h.set && h.i > 0 {
+			o.shed = "rpc-block/" + strconv.FormatInt(h.i, 10)
+		}
+		return o
 	}
 	return fwdOpts{}
 }
