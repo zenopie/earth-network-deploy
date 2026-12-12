@@ -1,0 +1,23 @@
+# Syntax-check the operator scripts in bin/ on every PR/push touching them.
+name: scripts
+
+on:
+  push:
+    paths: ["bin/**", ".github/workflows/scripts.yml"]
+  pull_request:
+    paths: ["bin/**", ".github/workflows/scripts.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: bash -n bin/*.sh
+
+      - name: Python syntax
+        run: python3 -m py_compile bin/*.py
