@@ -15,35 +15,36 @@
 # UNLIKE lease-logs.py, a `shell` token can change the container. Everything here
 # is read-only by intent, not by enforcement: the command is whatever you pass.
 # Prefer df/du/ls/cat. The token still cannot touch the deployment itself.
-import argparse, json, os, sys, importlib.util
+import argparse
+import json
+import sys
+import urllib.parse
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-spec = importlib.util.spec_from_file_location("leaselogs", os.path.join(HERE, "lease-logs.py"))
-ll = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ll)
+from _akash import load_env, mint_token, provider_host, ws_stream
+
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--service", default="node")
     ap.add_argument("--dseq", help="lease to target; defaults to DSEQ in .env")
     ap.add_argument("--pod", type=int, default=0)
-    ap.add_argument("cmd", nargs=argparse.REMAINDER,
-                    help="command to run, after a bare --")
+    ap.add_argument("cmd", nargs=argparse.REMAINDER, help="command to run, after a bare --")
     args = ap.parse_args()
 
     cmd = [c for c in args.cmd if c != "--"]
     if not cmd:
         sys.exit("give a command, e.g.  --service node -- df -h /data")
 
-    env = ll.load_env()
+    required = ("AKASH_API_KEY",) if args.dseq else ("AKASH_API_KEY", "DSEQ")
+    env = load_env(required=required)
     dseq = args.dseq or env["DSEQ"]
-    # This token can exec into the container: it lives ll.TTL_SECONDS, and
+    # This token can exec into the container: it lives TTL_SECONDS, and
     # ws_stream verifies the provider before sending it.
-    token = ll.mint_token(env["AKASH_API_KEY"], ["status", "logs", "events", "shell"])
-    host, port, provider = ll.provider_host(env["AKASH_API_KEY"], dseq)
+    token = mint_token(env["AKASH_API_KEY"], ["status", "logs", "events", "shell"])
+    host, port, provider = provider_host(env["AKASH_API_KEY"], dseq)
 
-    q = [f"stdin=0", "tty=0", f"podIndex={args.pod}", f"service={args.service}"]
-    q += [f"cmd{i}={ll.urllib.parse.quote(c)}" for i, c in enumerate(cmd)]
+    q = ["stdin=0", "tty=0", f"podIndex={args.pod}", f"service={args.service}"]
+    q += [f"cmd{i}={urllib.parse.quote(c)}" for i, c in enumerate(cmd)]
     path = f"/lease/{dseq}/1/1/shell?" + "&".join(q)
 
     def emit(frame):
@@ -68,7 +69,7 @@ def main():
         sys.stdout.write(body)
         sys.stdout.flush()
 
-    ll.ws_stream(host, port, path, token, emit, provider)
+    ws_stream(host, port, path, token, emit, provider)
 
 
 if __name__ == "__main__":

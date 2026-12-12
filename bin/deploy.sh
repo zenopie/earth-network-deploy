@@ -39,13 +39,17 @@ while [ $# -gt 0 ]; do
 done
 
 [ -f "$HERE/.env" ] || { echo "no .env — it holds the secrets injected into the submitted SDL" >&2; exit 1; }
-set -a; . "$HERE/.env"; set +a
+AKASH_API_KEY="$(python3 "$HERE/bin/_akash.py" get-env AKASH_API_KEY)"
 : "${AKASH_API_KEY:?set AKASH_API_KEY in .env}"
-DSEQ="${TARGET_DSEQ:-${DSEQ:-}}"
+if [ -n "$TARGET_DSEQ" ]; then
+  DSEQ="$TARGET_DSEQ"
+else
+  DSEQ="$(python3 "$HERE/bin/_akash.py" get-env DSEQ)"
+fi
 : "${DSEQ:?set DSEQ in .env, or pass --dseq — the deployment to update}"
 echo "target: deployment $DSEQ  <-  $SDL_FILE"
 
-WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+WORK="$(mktemp -d)"; chmod 700 "$WORK"; trap 'rm -rf "$WORK"' EXIT
 
 DIGEST="$("$HERE/bin/digest.sh" "$TAG")"
 python3 "$HERE/bin/build-sdl.py" "$HERE" "$WORK/sdl.yaml" "$DIGEST" \
@@ -67,13 +71,17 @@ import json,sys
 json.dump({'data':{'sdl':open(sys.argv[1]).read()}}, open(sys.argv[2],'w'))
 " "$WORK/sdl.yaml" "$WORK/body.json"
 
+(umask 077; printf 'x-api-key: %s\n' "$AKASH_API_KEY" > "$WORK/auth.hdr")
 CODE=$(curl -sS -m 180 -X PUT \
-  -H "x-api-key: ${AKASH_API_KEY}" -H 'content-type: application/json' \
+  -H @"$WORK/auth.hdr" -H 'content-type: application/json' \
   --data-binary @"$WORK/body.json" \
   "https://console-api.akash.network/v1/deployments/${DSEQ}" \
   -o "$WORK/resp.json" -w '%{http_code}')
 
 if [ "$CODE" != "200" ]; then
-  echo "deploy failed (http $CODE)" >&2; head -c 600 "$WORK/resp.json" >&2; echo >&2; exit 1
+  echo "deploy failed (http $CODE)" >&2
+  python3 "$HERE/bin/_akash.py" redact "$WORK/resp.json" 600 >&2
+  echo >&2
+  exit 1
 fi
 echo "deployed $TAG to $DSEQ"

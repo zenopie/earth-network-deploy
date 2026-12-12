@@ -256,6 +256,12 @@ devnet_chain_on_disk() {
   [ "$DEV_INIT" = "1" ]
 }
 
+pvk_pub() { # the base64 pubkey in a priv_validator_key.json
+  tr -d ' \n' < "$1" | sed -n 's/.*"pub_key":{[^}]*"value":"\([^"]*\)".*/\1/p'
+}
+
+# ---- phase 1: genesis & home initialization ---------------------------------
+init_genesis() {
 # The consensus key on the volume as this boot found it, before any branch below
 # runs `earthd init` (which writes a fresh random one). REQUIRE_NO_CONSENSUS_KEY
 # uses this to tell a key that was already on the disk -- possibly a former
@@ -405,8 +411,9 @@ else
   # with MsgCreateValidator after height 1, or its gentx is already in the file).
   say "ready to join $CHAIN_ID — no keys created, genesis unmodified"
 fi
+}
 
-# ---- injected identity ------------------------------------------------------
+# ---- phase 2: injected identity & keyless guard -----------------------------
 #
 # `earthd init` mints a random consensus key and a random node key. That is
 # correct for a node joining an existing network, and wrong for the node whose
@@ -463,10 +470,8 @@ fi
 #     name byte for byte -- is refused, exactly as before.
 #   - a key whose public half appears in the genesis (a gentx) is refused
 #     whatever the mark says: that is a validator key by definition.
-THROWAWAY_MARK="$EARTH_HOME/config/.keyless-throwaway-key.sha256"
-pvk_pub() { # the base64 pubkey in a priv_validator_key.json
-  tr -d ' \n' < "$1" | sed -n 's/.*"pub_key":{[^}]*"value":"\([^"]*\)".*/\1/p'
-}
+configure_identity() {
+local THROWAWAY_MARK="$EARTH_HOME/config/.keyless-throwaway-key.sha256"
 if [ "${REQUIRE_NO_CONSENSUS_KEY:-0}" = "1" ]; then
   if [ -n "${PRIV_VALIDATOR_KEY_B64:-}" ]; then
     die "REQUIRE_NO_CONSENSUS_KEY=1 and PRIV_VALIDATOR_KEY_B64 is set.
@@ -571,7 +576,10 @@ if [ -n "${PRIV_VALIDATOR_LADDR:-}" ]; then
   set_config priv_validator_laddr "$PRIV_VALIDATOR_LADDR" "$EARTH_HOME/config/config.toml"
   say "remote signer expected at $PRIV_VALIDATOR_LADDR"
 fi
+}
 
+# ---- phase 3: app.toml & config.toml runtime settings -----------------------
+configure_toml() {
 # The app mempool must stay the no-op one (max-txs = -1). Private txs are
 # unsigned: the SDK's priority and sender-nonce mempools key every tx by its
 # signer and sequence and refuse one with no signers, so a node running either
@@ -656,7 +664,10 @@ if [ -n "$PERSISTENT_PEERS_SET" ]; then
     rm -f "$EARTH_HOME/config/addrbook.json"
   fi
 fi
+}
 
+# ---- phase 4: launch earthd (directly or under cosmovisor) ------------------
+exec_node() {
 # Bind to every interface. The defaults listen on loopback, which inside a
 # container means nothing outside it can reach the node.
 START_ARGS=(
@@ -769,3 +780,9 @@ if [ "${USE_COSMOVISOR:-false}" = "true" ]; then
 fi
 
 exec earthd start "${START_ARGS[@]}" "$@"
+}
+
+init_genesis
+configure_identity
+configure_toml
+exec_node "$@"

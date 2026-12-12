@@ -10,6 +10,7 @@
 # prompt. Not committed: what one operator allows on their own machine is not a
 # property of this repository.
 .claude/settings.local.json
+.claude/settings.json
 __pycache__/
 
 # edge/conformance/fetch-chain.sh: the pinned chain's go.mod and protos.
