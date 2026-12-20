@@ -123,6 +123,7 @@ var samples = map[string]string{
 	"{hash}": strings.Repeat("AB", 32),
 	"{hex}":  strings.Repeat("ab", 32),
 	"{name}": "STREAM_ID_CARETAKER",
+	"{b64u}": "e30=",
 }
 
 func sample(p string) string {

@@ -50,12 +50,17 @@ func chainGoMod(t testing.TB) []byte {
 	return mod
 }
 
-// protoDirs: the SDK's protos at the pinned chain's version, and the chain's.
+// protoDirs: the SDK's and wasmd's protos at the pinned chain's versions, and the chain's.
 func protoDirs(t testing.TB) []string {
 	t.Helper()
-	m := reRequire("github.com/cosmos/cosmos-sdk").FindSubmatch(chainGoMod(t))
+	mod := chainGoMod(t)
+	m := reRequire("github.com/cosmos/cosmos-sdk").FindSubmatch(mod)
 	if m == nil {
 		t.Fatal("chain go.mod names no cosmos-sdk version")
+	}
+	wm := reRequire("github.com/CosmWasm/wasmd").FindSubmatch(mod)
+	if wm == nil {
+		t.Fatal("chain go.mod names no wasmd version")
 	}
 	cache := os.Getenv("GOMODCACHE")
 	if cache == "" {
@@ -69,7 +74,11 @@ func protoDirs(t testing.TB) []string {
 	if _, err := os.Stat(sdk); err != nil {
 		skipOutsideCI(t, "SDK protos not in the module cache ("+sdk+"): run ./fetch-chain.sh")
 	}
-	return []string{sdk, filepath.Join(chainDir, "proto")}
+	wasmd := filepath.Join(cache, "github.com", "!cosm!wasm", "wasmd@"+string(wm[1]), "proto")
+	if _, err := os.Stat(wasmd); err != nil {
+		skipOutsideCI(t, "wasmd protos not in the module cache ("+wasmd+"): run ./fetch-chain.sh")
+	}
+	return []string{sdk, wasmd, filepath.Join(chainDir, "proto")}
 }
 
 // skipOutsideCI: these tests need the pinned chain and the SDK's protos.

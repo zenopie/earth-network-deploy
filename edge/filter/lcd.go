@@ -22,7 +22,7 @@ package filter
 //
 // So this side serves only: GET on an allowlisted route, POST of a JSON
 // object to broadcast or simulate, and CORS preflights for those. The path
-// must contain only [A-Za-z0-9._~/-] in non-empty segments that are not "."
+// must contain only [A-Za-z0-9._~/=-] in non-empty segments that are not "."
 // or ".." (no %-escape, no ":verb", no "//", no trailing slash): then the
 // path the gateway routes on is byte-for-byte the one matched here, and each
 // {var} is checked against what that field can hold. Query parameters are
@@ -147,7 +147,7 @@ func (rt *lcdRoute) match(parts []string) bool {
 	return len(parts) == len(rt.segs)
 }
 
-var lcdPathChars = regexp.MustCompile(`^(/[A-Za-z0-9._~\-]+)+$`)
+var lcdPathChars = regexp.MustCompile(`^(/[A-Za-z0-9._~\-=]+)+$`)
 
 // splitLCDPath: the path's segments, or false if the path is not one the
 // gateway would route exactly as written.

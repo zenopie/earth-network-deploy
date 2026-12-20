@@ -41,15 +41,19 @@ else
   echo ".chain fetched at $commit"
 fi
 
-# The SDK's protos, at the version the chain requires. The chain must not
-# replace the SDK: the tests would read the wrong protos.
-if grep -Eq '^[[:space:]]*(replace[[:space:]]+)?github\.com/cosmos/cosmos-sdk[[:space:]]*(v[^[:space:]]+[[:space:]]*)?=>' .chain/go.mod; then
-  echo "the chain replaces cosmos-sdk; the conformance tests do not model that" >&2; exit 1
-fi
+# The SDK's and wasmd's protos, at the versions the chain requires. The chain
+# must not replace either: the tests would read the wrong protos.
+for mod in github.com/cosmos/cosmos-sdk github.com/CosmWasm/wasmd; do
+  if grep -Eq "^[[:space:]]*(replace[[:space:]]+)?${mod//./\\.}[[:space:]]*(v[^[:space:]]+[[:space:]]*)?=>" .chain/go.mod; then
+    echo "the chain replaces $mod; the conformance tests do not model that" >&2; exit 1
+  fi
+done
 sdk=$(sed -nE 's/^[[:space:]]*github\.com\/cosmos\/cosmos-sdk (v[^[:space:]]+).*/\1/p' .chain/go.mod | head -1)
 [ -n "$sdk" ] || { echo ".chain/go.mod requires no cosmos-sdk" >&2; exit 1; }
+wasmd=$(sed -nE 's/^[[:space:]]*github\.com\/CosmWasm\/wasmd (v[^[:space:]]+).*/\1/p' .chain/go.mod | head -1)
+[ -n "$wasmd" ] || { echo ".chain/go.mod requires no wasmd" >&2; exit 1; }
 # Outside any module, so this module's go.mod and go.sum are not touched.
 dl=$(mktemp -d)
-(cd "$dl" && GOFLAGS= go mod download github.com/cosmos/cosmos-sdk@"$sdk")
+(cd "$dl" && GOFLAGS= go mod download github.com/cosmos/cosmos-sdk@"$sdk" github.com/CosmWasm/wasmd@"$wasmd")
 rmdir "$dl"
-echo "cosmos-sdk $sdk in the module cache"
+echo "cosmos-sdk $sdk and wasmd $wasmd in the module cache"

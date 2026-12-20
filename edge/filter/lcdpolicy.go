@@ -144,6 +144,10 @@ var lcdSpecs = []lcdSpec{
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/stake_nullifier_tree", grpc: "/earth.shieldedstaking.v1.Query/StakeNullifierTree", params: map[string]string{"start": reUint, "limit": reLimit}},
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/debt_tree", grpc: "/earth.shieldedstaking.v1.Query/DebtTree", params: map[string]string{"start": reUint, "limit": reLimit}},
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/stake_nullifiers/{hex}", grpc: "/earth.shieldedstaking.v1.Query/StakeNullifier"},
+
+	// --- cosmwasm -------------------------------------------------------
+	{method: "GET", pattern: "/cosmwasm/wasm/v1/contract/{addr}", grpc: "/cosmwasm.wasm.v1.Query/ContractInfo"},
+	{method: "GET", pattern: "/cosmwasm/wasm/v1/contract/{addr}/smart/{b64u}", grpc: "/cosmwasm.wasm.v1.Query/SmartContractState"},
 }
 
 // The one search served: the txs of one block. CometBFT's kv indexer
