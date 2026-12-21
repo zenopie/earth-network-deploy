@@ -65,7 +65,7 @@ services:
     # built on that release. A tag is mutable and a digest is not, and on a
     # chain the difference between "the image I tested" and "an image with
     # that name" is a consensus failure.
-    image: ghcr.io/zenopie/earth-network-node@sha256:900068fa469ef287df1bf348c439fdd554fab4c0041733ed10955ad981742342  # FROM ghcr.io/zenopie/earth-network-chain@sha256:0c4af9adcb5c88718deb18eb48d6f921e7e890e95eea64a68ef6c698dbc31e10
+    image: ghcr.io/zenopie/earth-network-node@sha256:adb41555dd9f822d6db2d287783b5d5f12e7d0eb188dd9c5c79e3b5d484a6b99  # FROM ghcr.io/zenopie/earth-network-chain@sha256:93e701f72010cb22a03aa791d3c60c51ff6bf3bd0419dd0ae5049f08106ee0b7
 
     env:
       # No CHAIN_ID: the entrypoint reads it from the image's genesis.
@@ -467,7 +467,7 @@ services:
   # else. The failure mode is delay, not theft.
   relayer:
     # The node's image, pinned with it by bin/build-node.sh --pin.
-    image: ghcr.io/zenopie/earth-network-node@sha256:900068fa469ef287df1bf348c439fdd554fab4c0041733ed10955ad981742342  # FROM ghcr.io/zenopie/earth-network-chain@sha256:0c4af9adcb5c88718deb18eb48d6f921e7e890e95eea64a68ef6c698dbc31e10
+    image: ghcr.io/zenopie/earth-network-node@sha256:adb41555dd9f822d6db2d287783b5d5f12e7d0eb188dd9c5c79e3b5d484a6b99  # FROM ghcr.io/zenopie/earth-network-chain@sha256:93e701f72010cb22a03aa791d3c60c51ff6bf3bd0419dd0ae5049f08106ee0b7
     command:
       - /usr/local/bin/relayer.sh
     env:
