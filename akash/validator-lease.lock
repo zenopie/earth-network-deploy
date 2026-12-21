@@ -1,6 +1,6 @@
 {
-  "genesis_sha256": "ac972635b6f5472e3daf03509358780160e054b93e9950ad9f5fd0c6fd269348",
-  "dseq": "1795749294075",
+  "genesis_sha256": "12bbaa24b0933447f7e3d34d7b9a9c736e19d665ed8e9daf5305421f4ba180be",
+  "dseq": "1797868598762",
   "provider": "akash15ksejj7g4su7ljufsg0a8eglvkje94z8qsh68a",
-  "created": "2026-11-27T03:15:19Z"
+  "created": "2026-12-21T15:57:09Z"
 }
