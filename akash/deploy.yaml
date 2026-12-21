@@ -153,12 +153,10 @@ services:
       # An upgrade the validator cannot apply unattended is a halt that lasts
       # until a human notices.
       #
-      # The race that stranded v0.6.0 on the old chain was a 0.5 CPU symptom: cosmovisor's
-      # CheckUpdate confirms the plan height by spawning a second earthd to ask
-      # the node its own RPC, and the node has already panicked. Still RPC-only
-      # in v1.7.3 (verified in its scanner.go — the upstream fix, cosmos-sdk
-      # #23720, is unreleased). At 2 CPU it wins that race comfortably, and each
-      # restart is another attempt.
+      # Cosmovisor's CheckUpdate confirms the plan height by spawning a second
+      # earthd to ask the node its own RPC, and the node has already panicked.
+      # Still RPC-only in cosmovisor v1.7.3 (cosmos-sdk #23720). At 2 CPU it
+      # wins that race comfortably, and each restart is another attempt.
       #
       # KEEP THE IMAGE AT THE PRE-UPGRADE TAG. cosmovisor runs
       # cosmovisor/current if it exists, else cosmovisor/genesis/bin, which the
@@ -184,13 +182,11 @@ services:
       # disagree until the digest is bumped to match -- that is expected.
       #
       # Skip cosmovisor's pre-upgrade backup. The backup copies all of data/,
-      # so it needs the volume to hold two copies of chain state at once. That
-      # copy is what filled the old 20Gi volume at the v0.9.2 plan height: the
-      # node crash-looped, a crash-looping pod cannot be replaced by an in-place
-      # PUT, and the chain had to be relaunched from a new genesis. On a
-      # full-history node data/ only grows, so the backup would eventually do it
-      # again. The rollback it offered (an upgrade handler that corrupts state)
-      # is instead: halt, export, fix by governance.
+      # so it needs the volume to hold two copies of chain state at once. On a
+      # full-history node data/ only grows, and a filled disk crash-loops the
+      # pod (a crash-looping pod cannot be replaced by an in-place PUT). The
+      # rollback it offered (an upgrade handler that corrupts state) is
+      # instead: halt, export, fix by governance.
       - UNSAFE_SKIP_BACKUP=true
       #
       # ---- full history ----------------------------------------------------
@@ -613,21 +609,14 @@ profiles:
         # another close-and-recreate — the one operation that destroys the
         # chain. Buying room once is much cheaper than needing it twice.
         #
-        # data 20Gi -> 100Gi, 2026-09-29. 20Gi was not enough room: at the
-        # v0.9.2 plan height cosmovisor's pre-upgrade copy of data/ filled it,
-        # the node crash-looped, and a crash-looping pod cannot be replaced by
-        # an in-place PUT. earth-1 was relaunched from a new genesis. Keep the
-        # volume under half full, or set UNSAFE_SKIP_BACKUP=true before a plan
-        # height. (It is now set: see the env above.)
-        #
-        # data 100Gi -> 200Gi, privacy relaunch. This node is now the archive
-        # node too: pruning=nothing and block results are kept for ever, so the
-        # volume only grows. Each private tx carries ~15 KB of proof per proof
-        # (14.6 KB measured), stored in the block and again in its results. And
-        # Akash cannot grow a volume in place: a bigger one is a new lease, i.e.
-        # a full replay onto it and a validator migration. So buy the room up
-        # front, and re-check the growth rate in month one. Alert well before
-        # half full (RELAUNCH.md, "Disk").
+        # data 200Gi: this node is the archive node too (pruning=nothing and
+        # block results are kept forever, so the volume only grows). Each
+        # private tx carries ~15 KB of proof per proof, stored in the block
+        # and again in its results. Keep UNSAFE_SKIP_BACKUP=true so cosmovisor
+        # never doubles data/ on disk. Akash cannot grow a volume in place: a
+        # bigger one requires a new lease, a full replay onto it, and a
+        # validator cutover. Buy the room up front, re-check the growth rate
+        # in month one, and alert well before half full (RELAUNCH.md, "Disk").
         cpu:
           units: 2
         memory:

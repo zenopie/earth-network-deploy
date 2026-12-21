@@ -93,7 +93,7 @@ Akash trial deployments auto-close after 24 hours, which is the same thing.
   mempool rejects them.
 - Full history: `EARTHD_PRUNING=nothing`, `EARTHD_MIN_RETAIN_BLOCKS=0`, ABCI responses
   kept, txs indexed, `UNSAFE_SKIP_BACKUP=true` (cosmovisor's pre-upgrade copy of
-  `data/` is the likely cause of the full disk that ended the v0.9.2 chain).
+  `data/` would double disk usage and risk filling the volume).
 - `API_UNSAFE_CORS=1` and `RPC_CORS_ORIGINS=https://erth.network`: the web app reads
   the LCD from the browser. The SDK's LCD CORS is all-or-nothing; while one node is
   both validator and public LCD, this is the trade.

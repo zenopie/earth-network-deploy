@@ -565,7 +565,7 @@ fi
 # The signer is the client, so it needs no inbound address of its own. That is
 # what makes a home machine on a dynamic IP a viable place to keep the key.
 #
-# NOTE: setting this does not delete priv_validator_key.json. A real migration
+# NOTE: setting this does not delete priv_validator_key.json. A real cutover
 # removes it from this host afterwards — leaving it behind means the key you
 # just moved is still sitting on the machine you moved it off.
 if [ -n "${PRIV_VALIDATOR_LADDR:-}" ]; then

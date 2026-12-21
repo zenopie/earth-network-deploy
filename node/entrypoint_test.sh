@@ -44,7 +44,7 @@ cat > "$RELEASE_GENESIS" <<'JSON'
       ]
     }
   },
-  "chain_id": "earth-1",
+  "chain_id": "earth-3",
   "genesis_time": "2026-10-02T12:00:00Z"
 }
 JSON

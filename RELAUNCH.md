@@ -1,10 +1,11 @@
 # Relaunch runbook: the chain from a fresh genesis
 
-The privacy chain (shielded ERTH and ANML as Orchard-style notes, handles, private
-personhood, private staking with one stake note per validator) launches from a new
-genesis. No state migrates and there are no upgrade handlers. This is the one runbook
-for it: the order of operations, the check at each step, and what to do when a step
-fails. It was last run for **earth-2** on 2026-11-27.
+The privacy chain (shielded ERTH and ANML as Orchard-style notes with viewing keys
+`erthfvk1…`/`erthivk1…`/`erthovk1…` and per-tx payment disclosures `erthpay1…`,
+handles, private personhood, private staking with one stake note per validator)
+launches from a fresh genesis. No state migrates and there are no upgrade handlers.
+This is the one runbook for **earth-3**: the order of operations, the check at each
+step, and what to do when a step fails.
 
 Run the steps in order. Each **Check** must pass before the next step.
 
@@ -12,14 +13,14 @@ Run the steps in order. Each **Check** must pass before the next step.
 
 | | |
 | --- | --- |
-| Chain id | `earth-2` (`launch/launch.json` `chain_id`). earth-1 ended on 2026-11-22: its lease `1791371085529` closed on insufficient funds and its volume, the only copy of its state, went with it. |
-| Chain | `v1.3.1`, genesis `ac972635…`, `genesis_time` 2026-11-27T05:00:00Z. Validator lease `1795749294075` (provider `akash15ksejj7g4su7ljufsg0a8eglvkje94z8qsh68a`), `.env` `DSEQ`. |
-| Validator operator account | `earth1n6amvkgfrrgy6ulhurewnm0endkgye69fkcapr`, made 2026-10-04 by `bin/rotate-launch-keys.sh` (do not re-run it: it replaces this key). Its mnemonic is `VALIDATOR_MNEMONIC` in this repo's `.env`. |
-| Consensus key | `PRIV_VALIDATOR_KEY_B64` in `.env`, pubkey `PGqvPN4CxEkxvvh3tSBX0SGeBgjMdqQwZkdHt8FRLm4=`. It signed earth-1 too, which is safe under a new chain id. Under `earth-2` it must never sign heights 1.. again (section 9). |
+| Chain id | `earth-3` (`launch/launch.json` `chain_id`). |
+| Chain | Fresh `earth-3` genesis (ceremony `genesis_time`, genesis hash, and Akash validator lease DSEQ recorded here once launched). |
+| Validator operator account | `earth1n6amvkgfrrgy6ulhurewnm0endkgye69fkcapr`, made by `bin/rotate-launch-keys.sh` (do not re-run it: it replaces this key). Its mnemonic is `VALIDATOR_MNEMONIC` in this repo's `.env`. |
+| Consensus key | `PRIV_VALIDATOR_KEY_B64` in `.env`, pubkey `PGqvPN4CxEkxvvh3tSBX0SGeBgjMdqQwZkdHt8FRLm4=`. Safe under a new chain id (`earth-3`); once `earth-3` launches it must never sign heights 1.. again under `earth-3` (section 9). |
 | Node key | `NODE_KEY_B64` in `.env`; fixes the node id (`6ad7347a…`) joiners dial. |
 | Gas wallet | `earth13ysugyz4la7kfrmgsfdhk203ujt0jgcpw2avmg`. Its mnemonic is `GAS_WALLET_MNEMONIC` in the backend repo's `.env`. It is not in genesis; the validator funds it after launch (section 6). |
-| Backend | v3.3.1 on lease `1795749476342` (provider `akash1aaul837r7en7hpk9wv2svg8u78fdq0t2j2e82z`). |
-| Web | v2.1.1 on lease `1787052820013`, served at `erth.network`. |
+| Backend | Deployed on Akash serving `api.erth.network` (Note Stream format 3). |
+| Web | Deployed on Akash serving `erth.network`. |
 | Funding | Console moves the account balance into every lease's escrow by itself; a lease dies only when the **account** balance reaches zero. Keep it funded (or turn on Auto Top-Up on the billing page). |
 | Launch identities | `launch/launch.json`: the chain id, the operator, its consensus pubkey, the placeholder accounts the ceremony removes and the consensus keys never to reuse. The chain repo holds none of them: its `scripts/ceremony.sh` takes this file (`--launch`, via `bin/ceremony.sh`), and `bin/check-genesis.sh` and `bin/build-sdl.py` read it. |
 | Images | Node and edge built by the `images` workflow and pinned with `bin/build-node.sh --pin-built <rev>` / `bin/build-edge.sh --pin-built <rev>` (no local docker needed). |
@@ -492,7 +493,7 @@ At `genesis_time`:
 
        earthd tx bank send earth1n6amvkgfrrgy6ulhurewnm0endkgye69fkcapr \
          earth13ysugyz4la7kfrmgsfdhk203ujt0jgcpw2avmg <amount>uerth \
-         --from operator --keyring-backend os --chain-id earth-2 --node https://rpc.erth.network:443 \
+         --from operator --keyring-backend os --chain-id earth-3 --node https://rpc.erth.network:443 \
          --gas auto --gas-adjustment 1.5 --gas-prices 0.005uerth
 
    Then `earthd query tx <hash>`: code 0 there, not just at broadcast. The backend's
@@ -676,12 +677,12 @@ governance; then cosmovisor's `current` outranks the image.
   holds note and nullifier rows, not app state. A new lease is **not** a recovery:
   with `.env`'s keys it would join the image genesis at height 0 and produce a
   different chain under the same chain id, with every balance and registration gone.
-  - **Never sign heights 1.. again with `PGqvPN4C…` under `earth-2`.** The original
+  - **Never sign heights 1.. again with `PGqvPN4C…` under `earth-3`.** The original
     blocks at those heights carry that key's signatures; a second set is double-sign
     evidence against the only validator, and it tells every wallet and the indexer
     that history changed (the indexer halts on the block-hash mismatch). Starting
     over means a new genesis, a new `genesis_time` and either a **new chain id**
-    (what earth-2 did: `chain_id` in `launch/launch.json` and the chain repo's
+    (`chain_id` in `launch/launch.json` and the chain repo's
     `networks/genesis/chain.json`, plus each repo's one constant) or a **new
     consensus key** (add
     `PGqvPN4C…` to `used_consensus_keys` in `launch/launch.json`, which

@@ -28,7 +28,7 @@ side that actually needs one.
 tmkms keeps a state file of the last (height, round, step) it signed and refuses
 to sign anything at or below it. That is protection against *equivocation*, not
 just theft: if the Akash node is compromised, or you accidentally run a second
-validator during a migration, the signer will not produce the conflicting
+validator during a cutover, the signer will not produce the conflicting
 signature. It cannot sign the thing that gets you slashed.
 
 That state file must be durable and monotonic. Losing it is how a remote signer
@@ -148,7 +148,7 @@ Two-sided, in this order: issue the new token, add it to the policy, restart the
 home-side `cloudflared`, then revoke the old one. Revoking first drops the
 signer, and a dropped signer is a validator producing no blocks.
 
-## Migrating a live validator
+## Moving a live validator
 
 Do this before anyone else bonds stake. Moving a consensus key on a running
 validator is the single operation most likely to produce an accidental

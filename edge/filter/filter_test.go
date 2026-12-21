@@ -485,6 +485,7 @@ func TestLCDServed(t *testing.T) {
 		{get("/earth/shielded/v1/assets?pagination.limit=500&pagination.key=AAEC%2B%2F%3D%3D"), "pagination.key=AAEC%2B%2F%3D%3D&pagination.limit=500"},
 		{get("/earth/shielded/v1/nullifiers/" + hexKey), ""},
 		{get("/earth/shielded/v1/roots/" + hexKey), ""},
+		{get("/earth/shielded/v1/vault/" + addr), ""},
 		{get("/earth/shieldedstaking/v1/params"), ""},
 		{get("/earth/shieldedstaking/v1/epoch"), ""},
 		{get("/earth/shieldedstaking/v1/snapshots/3"), ""},

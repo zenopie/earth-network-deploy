@@ -46,7 +46,7 @@ var lcdSpecs = []lcdSpec{
 	{method: "POST", pattern: "/cosmos/tx/v1beta1/txs", class: "broadcast",
 		body: []string{"tx_bytes", "txBytes", "mode"}},
 	{method: "POST", pattern: "/cosmos/tx/v1beta1/simulate", class: "simulate",
-		// cosmpy simulates with the legacy JSON `tx`; the wallets send tx_bytes.
+		// cosmpy simulates with the JSON `tx`; the wallets send tx_bytes.
 		body: []string{"tx_bytes", "txBytes", "tx"}},
 	// Commit polls and the wallets' activity: a point lookup in the tx
 	// index, its answer sized by what the tx stored (txhash, limit.go; the
@@ -133,6 +133,7 @@ var lcdSpecs = []lcdSpec{
 	{method: "GET", pattern: "/earth/shielded/v1/turnstiles", grpc: "/earth.shielded.v1.Query/Turnstiles", page: true},
 	{method: "GET", pattern: "/earth/shielded/v1/nullifiers/{hex}", grpc: "/earth.shielded.v1.Query/Nullifier"},
 	{method: "GET", pattern: "/earth/shielded/v1/roots/{hex}", grpc: "/earth.shielded.v1.Query/Root"},
+	{method: "GET", pattern: "/earth/shielded/v1/vault/{addr}", grpc: "/earth.shielded.v1.Query/VaultBalances"},
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/params", grpc: "/earth.shieldedstaking.v1.Query/Params"},
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/epoch", grpc: "/earth.shieldedstaking.v1.Query/Epoch"},
 	{method: "GET", pattern: "/earth/shieldedstaking/v1/validators", grpc: "/earth.shieldedstaking.v1.Query/Validators", page: true},
@@ -223,8 +224,8 @@ func buildLCDRoutes() []*lcdRoute {
 	return out
 }
 
-// checkSearch: a search must say what it searches for (the deprecated
-// repeated `events` is dropped by the filter, so it cannot stand in), and
+// checkSearch: a search must say what it searches for (the older
+// repeated `events` parameter is dropped by the filter, so it cannot stand in), and
 // it is forwarded with an explicit page: absent, the SDK would use limit
 // 100 (DefaultLimit), not the 50 served here (R5-E-4).
 func checkSearch(q url.Values) error {

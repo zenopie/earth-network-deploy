@@ -9,14 +9,14 @@
     "operator: the genesis validator's operator account (VALIDATOR_MNEMONIC).",
     "chain_id: the chain id, this repo's one copy (the chain repo's is",
     "networks/genesis/chain.json; bin/check-genesis.sh holds the two equal).",
-    "consensus_pubkey: its consensus key. It signed earth-1 (closed 2026-11-22,",
-    "lease out of funds), which is safe under a new chain id.",
+    "consensus_pubkey: the genesis validator's consensus key. Never reuse it",
+    "on the same chain_id.",
     "remove_accounts: the placeholder genesis's devnet faucet and old ads-for-gas",
     "wallet, whose keys have been on a laptop.",
     "used_consensus_keys: keys that signed an earlier chain under chain_id;",
     "never again."
   ],
-  "chain_id": "earth-2",
+  "chain_id": "earth-3",
   "operator": "earth1n6amvkgfrrgy6ulhurewnm0endkgye69fkcapr",
   "consensus_pubkey": "PGqvPN4CxEkxvvh3tSBX0SGeBgjMdqQwZkdHt8FRLm4=",
   "remove_accounts": [

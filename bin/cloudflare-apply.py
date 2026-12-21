@@ -60,9 +60,11 @@ custom = [
      "action": "block"},
 ]
 if plan == "free":
-    paths = ('(starts_with(http.request.uri.path, "/cosmos/") or starts_with(http.request.uri.path, "/earth/") '
-             'or http.request.uri.path in {"/" "/status" "/block" "/blockchain" "/block_results" "/abci_query" '
-             '"/genesis_chunked" "/commit" "/validators" "/consensus_params" "/tx"})')
+    paths = (f'(http.host in {HOSTS} and (starts_with(http.request.uri.path, "/cosmos/") '
+             'or starts_with(http.request.uri.path, "/earth/") '
+             'or http.request.uri.path in {"/" "/status" "/health" "/abci_info" "/block" "/blockchain" '
+             '"/block_results" "/abci_query" "/genesis_chunked" "/commit" "/validators" '
+             '"/consensus_params" "/tx" "/broadcast_tx_sync" "/broadcast_tx_async"}))')
     ratelimit = [{"ref": "earth-3-rpc-lcd-flood", "description": "earth 3: rpc/lcd per-IP flood stop",
                   "expression": paths, "action": "block",
                   "ratelimit": {"characteristics": ["ip.src", "cf.colo.id"], "period": 10,
@@ -79,10 +81,16 @@ else:
          "ratelimit": {"characteristics": ["ip.src", "cf.colo.id"], "period": 60,
                        "requests_per_period": 1200, "mitigation_timeout": 60}},
     ]
-cache = [{"ref": "earth-genesis-chunked", "description": "earth: cache genesis_chunked",
-          "expression": '(http.host eq "rpc.erth.network" and http.request.uri.path eq "/genesis_chunked")',
-          "action": "set_cache_settings",
-          "action_parameters": {"cache": True, "edge_ttl": {"mode": "respect_origin"}}}]
+cache = [
+    {"ref": "earth-genesis-chunked", "description": "earth: cache genesis_chunked",
+     "expression": '(http.host eq "rpc.erth.network" and http.request.uri.path eq "/genesis_chunked")',
+     "action": "set_cache_settings",
+     "action_parameters": {"cache": True, "edge_ttl": {"mode": "respect_origin"}}},
+    {"ref": "earth-api-circuits", "description": "earth: cache backend circuits",
+     "expression": '(http.host eq "api.erth.network" and starts_with(http.request.uri.path, "/circuits/"))',
+     "action": "set_cache_settings",
+     "action_parameters": {"cache": True, "edge_ttl": {"mode": "respect_origin"}}},
+]
 
 # NO_LOGS.md: these write Security Events with IP and path for ordinary requests.
 settings = {"browser_check": "off", "security_level": "essentially_off", "pseudo_ipv4": "off"}
