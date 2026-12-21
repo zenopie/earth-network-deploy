@@ -404,7 +404,7 @@ services:
     # PLACEHOLDER (all zeros): bin/build-edge.sh --pin builds, pushes and
     # writes the real digest here (RELAUNCH.md 1.4); build-sdl.py refuses the
     # placeholder. Never a tag, and not touched by the node's digest pin.
-    image: ghcr.io/zenopie/earth-network-edge@sha256:90dd657ed35edf036d4cb6db0d25f2f271877aef9ebae82b5f6125c76b41e6d2
+    image: ghcr.io/zenopie/earth-network-edge@sha256:66974c022412056ac7e35eff172481392bfe45cf52006e32457fdea04d9b2bf6
     # No command: the image's ENTRYPOINT (/earth-edge) runs as its USER,
     # uid 65532. Not root: it parses what strangers send, and earth-edge
     # refuses to start as root. build-sdl.py refuses a command or args here.
