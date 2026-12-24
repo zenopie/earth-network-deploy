@@ -62,6 +62,7 @@ custom = [
 if plan == "free":
     paths = (f'(http.host in {HOSTS} and (starts_with(http.request.uri.path, "/cosmos/") '
              'or starts_with(http.request.uri.path, "/earth/") '
+             'or starts_with(http.request.uri.path, "/cosmwasm/") '
              'or http.request.uri.path in {"/" "/status" "/health" "/abci_info" "/block" "/blockchain" '
              '"/block_results" "/abci_query" "/genesis_chunked" "/commit" "/validators" '
              '"/consensus_params" "/tx" "/broadcast_tx_sync" "/broadcast_tx_async"}))')

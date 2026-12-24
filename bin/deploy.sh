@@ -23,15 +23,16 @@ shift
 # carrying the consensus key is never sent to a lease by accident. --dseq
 # overrides DSEQ from .env for a lease other than the validator.
 MODE=""; SDL_FILE="akash/deploy.yaml"; TARGET_DSEQ=""; BUILD_ARGS=()
+HAS_VALKEY=0; HAS_TUNNEL=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --print)          MODE=--print; shift ;;
     --sdl)            SDL_FILE="${2:?--sdl needs a path}"; shift 2 ;;
     --dseq)           TARGET_DSEQ="${2:?--dseq needs a number}"; shift 2 ;;
     --fullnode)       BUILD_ARGS+=(--fullnode); shift ;;
-    --validator-key)  BUILD_ARGS+=(--validator-key); shift ;;
+    --validator-key)  HAS_VALKEY=1; BUILD_ARGS+=(--validator-key); shift ;;
     --no-statesync)   BUILD_ARGS+=(--no-statesync); shift ;;
-    --tunnel)         BUILD_ARGS+=(--tunnel); shift ;;
+    --tunnel)         HAS_TUNNEL=1; BUILD_ARGS+=(--tunnel); shift ;;
     --node-key)       BUILD_ARGS+=(--node-key); shift ;;
     --relayer)        BUILD_ARGS+=(--relayer); shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -47,6 +48,46 @@ else
   DSEQ="$(python3 "$HERE/bin/_akash.py" get-env DSEQ)"
 fi
 : "${DSEQ:?set DSEQ in .env, or pass --dseq — the deployment to update}"
+
+# Lock-aware 2-node guards (prevent double-sign, tunnel leak onto validator,
+# or pushing fullnode.yaml onto the locked validator DSEQ).
+SDL_NORM="${SDL_FILE#./}"
+LOCK_FILE="$HERE/akash/validator-lease.lock"
+LOCK_DSEQ=""
+if [ -f "$LOCK_FILE" ]; then
+  LOCK_DSEQ="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1])).get("dseq","")))' "$LOCK_FILE")"
+fi
+
+if [ "$HAS_VALKEY" = 1 ]; then
+  if [ -z "$LOCK_DSEQ" ]; then
+    echo "REFUSED: --validator-key requires akash/validator-lease.lock with a locked dseq" >&2
+    exit 1
+  fi
+  if [ "$DSEQ" != "$LOCK_DSEQ" ]; then
+    echo "REFUSED: --validator-key targets DSEQ=$DSEQ, but akash/validator-lease.lock pins validator DSEQ=$LOCK_DSEQ (double-sign guard)" >&2
+    exit 1
+  fi
+  if [ "$SDL_NORM" != "akash/deploy.yaml" ]; then
+    echo "REFUSED: --validator-key requires --sdl akash/deploy.yaml (got $SDL_FILE)" >&2
+    exit 1
+  fi
+  if [ "$HAS_TUNNEL" = 1 ]; then
+    echo "REFUSED: --validator-key cannot be combined with --tunnel (the validator must never attach to the public Cloudflare tunnel)" >&2
+    exit 1
+  fi
+fi
+
+if [ "$SDL_NORM" = "akash/fullnode.yaml" ] || [ "$(basename "$SDL_NORM")" = "fullnode.yaml" ]; then
+  if [ "$HAS_VALKEY" = 1 ]; then
+    echo "REFUSED: $SDL_FILE must never be deployed with --validator-key" >&2
+    exit 1
+  fi
+  if [ -n "$LOCK_DSEQ" ] && [ "$DSEQ" = "$LOCK_DSEQ" ]; then
+    echo "REFUSED: $SDL_FILE cannot target locked validator DSEQ=$LOCK_DSEQ (REQUIRE_NO_CONSENSUS_KEY=1 would crash-loop the validator)" >&2
+    exit 1
+  fi
+fi
+
 echo "target: deployment $DSEQ  <-  $SDL_FILE"
 
 WORK="$(mktemp -d)"; chmod 700 "$WORK"; trap 'rm -rf "$WORK"' EXIT

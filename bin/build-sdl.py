@@ -514,12 +514,19 @@ def main():
     assert not args.node_key or (args.fullnode and args.validator_key), (
         "--node-key only applies with --fullnode --validator-key")
     if not args.fullnode:
-        sys.exit("build-sdl.py: pass --fullnode (the validator is built with "
-                 "--fullnode --no-statesync --validator-key --node-key --tunnel; "
+        sys.exit("build-sdl.py: pass --fullnode (validator: "
+                 "--fullnode --no-statesync --validator-key --node-key; "
+                 "public fullnode: --fullnode --no-statesync --tunnel; "
                  "see RELAUNCH.md, section 3)")
     assert not args.no_statesync or args.fullnode, "--no-statesync only applies on top of --fullnode"
     assert not (args.validator_key or args.tunnel) or args.fullnode, (
         "--validator-key and --tunnel only apply on top of --fullnode")
+    if args.validator_key and args.tunnel:
+        sys.exit(
+            "REFUSED: --validator-key cannot be combined with --tunnel. "
+            "The validator must not attach to the public Cloudflare tunnel; "
+            "pass --tunnel only on the keyless public fullnode."
+        )
 
     launch = json.load(open(os.path.join(args.repo, "launch/launch.json")))
     env = load_env(args.repo)

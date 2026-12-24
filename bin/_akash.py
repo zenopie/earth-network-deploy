@@ -153,12 +153,12 @@ def onchain_certs(provider):
             return ders
 
 
-def connect(host, port, provider):
+def connect(host, port, provider, timeout=60):
     """A TLS socket to the provider whose identity is verified."""
     try:
         ctx = ssl.create_default_context()
         return ctx.wrap_socket(
-            socket.create_connection((host, int(port)), timeout=60),
+            socket.create_connection((host, int(port)), timeout=timeout),
             server_hostname=host,
         )
     except ssl.SSLCertVerificationError as e:
@@ -166,7 +166,7 @@ def connect(host, port, provider):
     # Not publicly verifiable: accept only the provider's own on-chain certificate.
     ctx = ssl._create_unverified_context()
     sock = ctx.wrap_socket(
-        socket.create_connection((host, int(port)), timeout=60),
+        socket.create_connection((host, int(port)), timeout=timeout),
         server_hostname=host,
     )
     der = sock.getpeercert(binary_form=True)
@@ -179,7 +179,7 @@ def connect(host, port, provider):
     )
 
 
-def ws_stream(host, port, path, token, on_line, provider=""):
+def ws_stream(host, port, path, token, on_line, provider="", timeout=60, raise_on_error=False):
     """Minimal RFC 6455 client: handshake, then read frames until the server closes."""
     key = base64.b64encode(os.urandom(16)).decode()
     req = (
@@ -189,18 +189,20 @@ def ws_stream(host, port, path, token, on_line, provider=""):
         f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
         f"Authorization: Bearer {token}\r\n\r\n"
     )
-    sock = connect(host, port, provider)
-    sock.settimeout(60)
+    sock = connect(host, port, provider, timeout=min(timeout, 60))
+    sock.settimeout(timeout)
     sock.sendall(req.encode())
 
     buf = b""
     while b"\r\n\r\n" not in buf:
         chunk = sock.recv(4096)
         if not chunk:
+            sock.close()
             sys.exit("provider closed the connection during the handshake")
         buf += chunk
     head, data = buf.split(b"\r\n\r\n", 1)
     if b" 101" not in head.split(b"\r\n")[0]:
+        sock.close()
         sys.exit(head.split(b"\r\n")[0].decode() + "\n" + data[:400].decode("utf-8", "replace"))
 
     def need(n):
@@ -228,8 +230,12 @@ def ws_stream(host, port, path, token, on_line, provider=""):
                 break
             elif opcode == 9:  # ping -> pong, masked as clients must
                 sock.sendall(b"\x8a\x80" + os.urandom(4))
-    except (EOFError, socket.timeout, KeyboardInterrupt):
-        pass
+    except (EOFError, socket.timeout):
+        if raise_on_error:
+            raise
+    except KeyboardInterrupt:
+        if raise_on_error:
+            raise
     finally:
         sock.close()
 

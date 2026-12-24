@@ -37,7 +37,7 @@ cd "$(dirname "$0")/.."
 
 REPO="${NODE_IMAGE_REPO:-zenopie/earth-network-node}"
 CHAIN_REPO="zenopie/earth-network-chain"
-SDL=akash/deploy.yaml
+SDLS=(akash/deploy.yaml akash/fullnode.yaml)
 PIN=node/base.pin
 pin=0 check=0 base_tag="" built=""
 while [ $# -gt 0 ]; do
@@ -118,15 +118,16 @@ NODE_IMAGE_REPO="$REPO" python3 bin/check-node-image.py "$pinned" "$base" "$gsha
 echo "$pinned  (FROM $base)"
 
 if [ "$pin" = 1 ]; then
-  python3 - "$SDL" "$REPO" "$pinned" "$base" <<'PY'
+  python3 - "$REPO" "$pinned" "$base" "${SDLS[@]}" <<'PY'
 import re, sys
-path, repo, pinned, base = sys.argv[1:]
-s = open(path).read()
+repo, pinned, base, *paths = sys.argv[1:]
 pat = (r'(?m)^(\s*image:\s*)ghcr\.io/' + re.escape(repo) +
        r'@sha256:[0-9a-f]{64}[ \t]*(#[^\n]*)?$')
-s, n = re.subn(pat, lambda m: m.group(1) + pinned + '  # FROM ' + base, s)
-assert n == 2, "expected the node and relayer %s image lines in %s, found %d" % (repo, path, n)
-open(path, "w").write(s + ("" if s.endswith("\n") else "\n"))
-print("pinned node and relayer in %s; commit it" % path)
+for path in paths:
+    s = open(path).read()
+    s, n = re.subn(pat, lambda m: m.group(1) + pinned + '  # FROM ' + base, s)
+    assert n == 2, "expected the node and relayer %s image lines in %s, found %d" % (repo, path, n)
+    open(path, "w").write(s + ("" if s.endswith("\n") else "\n"))
+    print("pinned node and relayer in %s; commit it" % path)
 PY
 fi

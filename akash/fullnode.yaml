@@ -114,9 +114,13 @@ services:
 
       # --- peers ------------------------------------------------------------
       # No state sync, deliberately: this node holds the history from block 1.
-      # STATESYNC_* would floor it at the trust height. No peers either: it is
-      # the chain's only node, and an explicitly empty value says so.
+      # STATESYNC_* would floor it at the trust height.
+      # Keep the validator private (never gossip its P2P address via PEX) and
+      # cap redial backoff at 30s so persistent peering never hits CometBFT's
+      # 24.6h exponential backoff cutoff (audit H-7).
       - PERSISTENT_PEERS=6ad7347a1e15cc3a247347e152fee9fdd7ed2440@provider.h6i-dedicated.eu-se-1.digitalfrontier.so:31694
+      - EARTHD_P2P_PRIVATE_PEER_IDS=6ad7347a1e15cc3a247347e152fee9fdd7ed2440
+      - EARTHD_P2P_PERSISTENT_PEERS_MAX_DIAL_PERIOD=30s
       #
       # The consensus key the genesis gentx names, and the node key that fixes
       # the peer id, are injected from .env by bin/build-sdl.py. Without the

@@ -114,9 +114,13 @@ services:
 
       # --- peers ------------------------------------------------------------
       # No state sync, deliberately: this node holds the history from block 1.
-      # STATESYNC_* would floor it at the trust height. No peers either: it is
-      # the chain's only node, and an explicitly empty value says so.
+      # STATESYNC_* would floor it at the trust height.
+      # Pin the public fullnode as an unconditional peer so inbound slot
+      # exhaustion cannot block it from reconnecting, and disable PEX so the
+      # validator does not gossip its P2P address (audit H-7).
       - PERSISTENT_PEERS=
+      - EARTHD_P2P_UNCONDITIONAL_PEER_IDS=4e2f494d3b7572a8e74bcab879e97b3a7ca1147c
+      - EARTHD_P2P_PEX=false
       #
       # The consensus key the genesis gentx names, and the node key that fixes
       # the peer id, are injected from .env by bin/build-sdl.py. Without the

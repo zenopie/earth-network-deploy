@@ -22,7 +22,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 REPO="${EDGE_IMAGE_REPO:-zenopie/earth-network-edge}"
-SDL=akash/deploy.yaml
+SDLS=(akash/deploy.yaml akash/fullnode.yaml)
 pin=0 check=0 built=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -78,14 +78,15 @@ pinned="ghcr.io/${REPO}@${digest}"
 echo "$pinned"
 
 if [ "$pin" = 1 ]; then
-  python3 - "$SDL" "$REPO" "$pinned" <<'PY'
+  python3 - "$REPO" "$pinned" "${SDLS[@]}" <<'PY'
 import re, sys
-path, repo, pinned = sys.argv[1:]
-s = open(path).read()
+repo, pinned, *paths = sys.argv[1:]
 pat = r'(?m)^(\s*image:\s*)ghcr\.io/' + re.escape(repo) + r'@sha256:[0-9a-f]{64}[ \t]*$'
-s, n = re.subn(pat, lambda m: m.group(1) + pinned, s)
-assert n == 1, "expected exactly one %s image line in %s, found %d" % (repo, path, n)
-open(path, "w").write(s + ("" if s.endswith("\n") else "\n"))
-print("pinned edge in %s; commit it" % path)
+for path in paths:
+    s = open(path).read()
+    s, n = re.subn(pat, lambda m: m.group(1) + pinned, s)
+    assert n == 1, "expected exactly one %s image line in %s, found %d" % (repo, path, n)
+    open(path, "w").write(s + ("" if s.endswith("\n") else "\n"))
+    print("pinned edge in %s; commit it" % path)
 PY
 fi

@@ -17,6 +17,7 @@
 # Prefer df/du/ls/cat. The token still cannot touch the deployment itself.
 import argparse
 import json
+import socket
 import sys
 import urllib.parse
 
@@ -28,6 +29,8 @@ def main():
     ap.add_argument("--service", default="node")
     ap.add_argument("--dseq", help="lease to target; defaults to DSEQ in .env")
     ap.add_argument("--pod", type=int, default=0)
+    ap.add_argument("--timeout", type=int, default=60,
+                    help="websocket read timeout in seconds (default: 60)")
     ap.add_argument("cmd", nargs=argparse.REMAINDER, help="command to run, after a bare --")
     args = ap.parse_args()
 
@@ -47,7 +50,11 @@ def main():
     q += [f"cmd{i}={urllib.parse.quote(c)}" for i, c in enumerate(cmd)]
     path = f"/lease/{dseq}/1/1/shell?" + "&".join(q)
 
+    exit_code = None
+    exit_parse_error = False
+
     def emit(frame):
+        nonlocal exit_code, exit_parse_error
         # Each websocket frame is one type character followed by its payload:
         # 'd' for output, 'f' for the JSON exit status. Learned by dumping
         # frames — the k8s exec stream-id byte never reaches this layer.
@@ -59,17 +66,44 @@ def main():
         kind, body = frame[0], frame[1:]
         if kind == "f":
             try:
-                code = json.loads(body).get("exit_code")
-            except json.JSONDecodeError:
+                parsed = json.loads(body)
+                code = parsed.get("exit_code")
+            except (json.JSONDecodeError, AttributeError):
+                exit_parse_error = True
                 sys.stderr.write(body)
                 return
-            if code:
-                sys.stderr.write(f"[exit {code}]\n")
+            if not isinstance(code, int):
+                exit_parse_error = True
+                sys.stderr.write(f"[invalid exit frame: {body}]\n")
+                return
+            exit_code = code
+            if exit_code:
+                sys.stderr.write(f"[exit {exit_code}]\n")
             return
         sys.stdout.write(body)
         sys.stdout.flush()
 
-    ws_stream(host, port, path, token, emit, provider)
+    try:
+        ws_stream(host, port, path, token, emit, provider,
+                  timeout=args.timeout, raise_on_error=True)
+    except socket.timeout:
+        sys.stderr.write(f"[lease-shell] timed out after {args.timeout}s\n")
+        sys.exit(124)
+    except EOFError:
+        if exit_code is None:
+            sys.stderr.write("[lease-shell] connection closed before remote exit status\n")
+            sys.exit(1)
+    except OSError as exc:
+        sys.stderr.write(f"[lease-shell] connection error: {exc}\n")
+        sys.exit(1)
+    except KeyboardInterrupt:
+        sys.exit(130)
+
+    if exit_parse_error or exit_code is None:
+        sys.stderr.write("[lease-shell] remote command did not return an exit code\n")
+        sys.exit(1)
+    if exit_code != 0:
+        sys.exit(exit_code)
 
 
 if __name__ == "__main__":

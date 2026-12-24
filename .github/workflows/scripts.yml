@@ -21,3 +21,6 @@ jobs:
 
       - name: Python syntax
         run: python3 -m py_compile bin/*.py
+
+      - name: Deploy & backup guards
+        run: python3 bin/guards_test.py
