@@ -105,8 +105,9 @@ def parse_args():
                     help="required. Keeps VALIDATOR_MNEMONIC and RELAYER_MNEMONIC out "
                          "of the SDL; with nothing else it builds a node with NO "
                          "consensus key, no NODE_KEY_B64 and a tunnel token "
-                         "placeholder. The validator adds --validator-key, "
-                         "--node-key and --tunnel.")
+                         "placeholder. The validator (akash/deploy.yaml) adds "
+                         "--validator-key and --node-key (never --tunnel); the public "
+                         "fullnode (akash/fullnode.yaml) adds --tunnel.")
     return ap.parse_args()
 
 
@@ -528,9 +529,23 @@ def main():
             "pass --tunnel only on the keyless public fullnode."
         )
 
+    repo_real = os.path.realpath(args.repo)
+    sdl_full = args.sdl if os.path.isabs(args.sdl) else os.path.join(args.repo, args.sdl)
+    sdl_norm = os.path.relpath(os.path.realpath(sdl_full), repo_real)
+    if sdl_norm == "akash/deploy.yaml":
+        if args.tunnel:
+            sys.exit("REFUSED: akash/deploy.yaml (validator) forbids --tunnel")
+        if not args.validator_key:
+            sys.exit("REFUSED: akash/deploy.yaml (validator) requires --validator-key")
+    elif sdl_norm == "akash/fullnode.yaml":
+        if args.validator_key:
+            sys.exit("REFUSED: akash/fullnode.yaml (public fullnode) forbids --validator-key")
+        if args.node_key:
+            sys.exit("REFUSED: akash/fullnode.yaml (public fullnode) forbids --node-key")
+
     launch = json.load(open(os.path.join(args.repo, "launch/launch.json")))
     env = load_env(args.repo)
-    s = open(os.path.join(args.repo, args.sdl)).read()
+    s = open(sdl_full).read()
 
     base_pin = verify_base_pin(args.repo, s, args.digest)
     s = inject_secrets(s, env, args)

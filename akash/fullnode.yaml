@@ -1,36 +1,23 @@
-# Akash SDL — the chain's validator: the node, its request filter (edge), its
-# Cloudflare tunnel, the relayer.
+# Akash SDL — the chain's keyless PUBLIC FULL NODE: the archive node, its
+# request filter (edge), its Cloudflare tunnel, and optional relayer.
 #
-# PRIVACY RELAUNCH (fresh genesis, see RELAUNCH.md at the repo root). What
-# changed in this file for it: the app mempool is pinned to the no-op mempool
-# (EARTHD_MEMPOOL_MAX_TXS=-1), the fee floor is ERTH only, the node keeps full
-# history, and the relayer's pinned IBC ids are commented out because a new
-# genesis has no IBC clients. The genesis sha this lease must run is pinned in
-# akash/genesis.sha256.
+# TWO-NODE ARCHITECTURE: this lease (akash/fullnode.yaml, FULLNODE_DSEQ in .env)
+# serves public rpc.erth.network and lcd.erth.network through its Cloudflare
+# tunnel and holds NO validator consensus key (REQUIRE_NO_CONSENSUS_KEY=1 is
+# injected automatically by build-sdl.py). It peers privately with the validator
+# lease (akash/deploy.yaml) and keeps full history (pruning=nothing, ABCI
+# responses kept, txs indexed, never state synced) for the privacy indexer and
+# daily archive backups.
 #
-# ONE NODE. This lease is the chain's validator AND its full-history (archive)
-# RPC node: rpc.erth.network and lcd.erth.network are served from it through
-# its tunnel, and the privacy indexer (earth-network-backend) reads
-# block_results from rpc.erth.network starting at height 1. So this node keeps
-# everything -- pruning=nothing, ABCI responses kept, txs indexed, never state
-# synced -- and its data volume only ever grows. See "full history" in the env
-# below and the data volume sizing in the compute profile.
+# Build/deploy this public fullnode lease with:
+#   bin/deploy.sh <tag> --sdl akash/fullnode.yaml --dseq <FULLNODE_DSEQ> \
+#     --fullnode --no-statesync --tunnel
 #
-# ONE lease (DSEQ in .env) signs with the consensus key from .env. Build it
-# with `--fullnode --no-statesync --validator-key --node-key --tunnel` (see
-# RELAUNCH.md, section 3):
-#
-#   --fullnode       keeps VALIDATOR_MNEMONIC out of the SDL. DEV_INIT=0
-#                    creates no account, so the node needs no mnemonic;
-#                    keeping it off this lease is why governance transactions
-#                    are signed from the operator's machine. RELAYER_MNEMONIC
-#                    goes in only with --relayer (and ENABLED=true).
-#   --no-statesync   this node HAS the history; state sync would floor it.
-#   --validator-key  injects PRIV_VALIDATOR_KEY_B64. This is the one secret that
-#                    can double-sign.
-#   --tunnel         the real TUNNEL_TOKEN, so it serves rpc/lcd.
-#   --node-key       NODE_KEY_B64, so the lease presents the node id joiners
-#                    were told to dial from its first boot.
+#   --fullnode       keeps VALIDATOR_MNEMONIC out of the SDL and injects
+#                    REQUIRE_NO_CONSENSUS_KEY=1 so this volume can never sign.
+#   --no-statesync   this node keeps full history from block 1.
+#   --tunnel         injects the real TUNNEL_TOKEN so it serves rpc/lcd.
+#   (no --validator-key / --node-key) refused on akash/fullnode.yaml.
 #
 # CAUTION, learned on 2026-09-01: --fullnode only keeps keys out of the SDL. It
 # does NOT remove a priv_validator_key.json already on a volume. A former

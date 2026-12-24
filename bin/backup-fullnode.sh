@@ -62,8 +62,30 @@ HEIGHT="$(curl -fsS --max-time 8 https://rpc.erth.network/status 2>/dev/null \
 HEIGHT_PAD="$(printf '%012d' "$((10#$HEIGHT))")"
 NAME="earth-4-${STAMP}-h${HEIGHT_PAD}.tar.zst"
 
+LOCAL_LOCK="${BACKUP_LOCAL_LOCK:-/tmp/earth-4-backup.lock}"
+acquire_local_lock() {
+  if mkdir "$LOCAL_LOCK" 2>/dev/null; then
+    printf '%s\n' "$$" > "$LOCAL_LOCK/pid"
+    return 0
+  fi
+  if [ -f "$LOCAL_LOCK/pid" ]; then
+    local old_pid
+    old_pid="$(cat "$LOCAL_LOCK/pid" 2>/dev/null || true)"
+    if [ -n "$old_pid" ] && ! kill -0 "$old_pid" 2>/dev/null; then
+      rm -rf "$LOCAL_LOCK"
+      if mkdir "$LOCAL_LOCK" 2>/dev/null; then
+        printf '%s\n' "$$" > "$LOCAL_LOCK/pid"
+        return 0
+      fi
+    fi
+  fi
+  echo "FATAL: another backup-fullnode.sh is already running ($LOCAL_LOCK)" >&2
+  exit 1
+}
+acquire_local_lock
+
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$WORK" "$LOCAL_LOCK"' EXIT
 OUT="$WORK/$NAME"
 
 # Print filenames to prune (oldest first) by parsed (timestamp, int_height),
@@ -104,25 +126,33 @@ for _, f in (matched[:-keep] if keep > 0 and len(matched) > keep else []):
 
 echo "[backup] snapshotting public full node DSEQ=$FULLNODE_DSEQ (height=$HEIGHT)..."
 
-# Remote command:
+# Remote command (executed under bash -euo pipefail):
 #  1. Enforce REQUIRE_NO_CONSENSUS_KEY=1 so this never touches a validator.
-#  2. Verify earthd is running (fail loudly if pidof returns empty), arm a 30s
-#     SIGCONT watchdog + EXIT/HUP/INT/TERM/PIPE traps, then SIGSTOP earthd.
-#  3. Copy config (genesis.json, app.toml, config.toml), upgrade-info.json,
-#     cosmovisor/ metadata, hardlink /data/data & /data/wasm (excluding
-#     host-CPU-specific wasm cache), drop LOCK files, replace mutable LevelDB
-#     files (LOG, LOG.*, CURRENT*, MANIFEST-*, *.log, *.db) with real copies
-#     without swallowing errors, strip any priv_validator_* files, then
-#     immediately SIGCONT earthd and cancel the watchdog.
-#  4. Stream tar | gzip -1 | base64 to stdout, then clean up /data/.backup-snap.
-REMOTE_CMD='set -eu
+#  2. Acquire atomic remote lockdir /data/.backup.lock (with stale-PID check).
+#  3. Require exactly one earthd PID, arm a 30s SIGCONT watchdog +
+#     EXIT/HUP/INT/TERM/PIPE traps, then SIGSTOP earthd.
+#  4. Copy config (genesis.json, app.toml, config.toml), upgrade-info.json,
+#     cosmovisor/ metadata, hardlink core LevelDB stores (excluding regenerable
+#     in-progress data/snapshots/ chunks) and /data/wasm (excluding
+#     host-CPU-specific wasm cache & locks), drop LOCK files, replace mutable
+#     LevelDB files (LOG, LOG.*, CURRENT*, MANIFEST-*, *.log, *.db) with real
+#     copies without swallowing errors, strip any priv_validator_* files.
+#  5. Immediately BEFORE SIGCONT, verify BOTH that the 30s watchdog is still
+#     alive (not exited/zombie) AND earthd is still in state T (stopped); abort
+#     non-zero if not so a torn snapshot is never archived or uploaded.
+#  6. Immediately SIGCONT earthd, stop the watchdog, stream tar | gzip -1 |
+#     base64 to stdout, then clean up /data/.backup-snap and /data/.backup.lock.
+REMOTE_CMD='
 [ "${REQUIRE_NO_CONSENSUS_KEY:-0}" = "1" ] || { echo "REFUSED: not a keyless full node" >&2; exit 9; }
+LOCK=/data/.backup.lock
 SNAP=/data/.backup-snap
+LOCK_HELD=0
 PID=""
 WDOG=""
 cleanup() {
   if [ -n "${WDOG:-}" ]; then
     kill "$WDOG" 2>/dev/null || true
+    wait "$WDOG" 2>/dev/null || true
     WDOG=""
   fi
   if [ -n "${PID:-}" ]; then
@@ -130,6 +160,10 @@ cleanup() {
     PID=""
   fi
   rm -rf "$SNAP"
+  if [ "$LOCK_HELD" = "1" ]; then
+    rm -rf "$LOCK"
+    LOCK_HELD=0
+  fi
 }
 on_signal() {
   trap - EXIT HUP INT TERM PIPE
@@ -139,13 +173,36 @@ on_signal() {
 trap cleanup EXIT
 trap on_signal HUP INT TERM PIPE
 
-PID="$(pidof earthd || true)"
-[ -n "$PID" ] || { echo "FATAL: pidof earthd returned empty; refusing unsynchronized snapshot" >&2; exit 10; }
+if ! mkdir "$LOCK" 2>/dev/null; then
+  old_pid="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [ -n "$old_pid" ] && ! kill -0 "$old_pid" 2>/dev/null; then
+    rm -rf "$LOCK"
+    mkdir "$LOCK" 2>/dev/null || { echo "FATAL: another remote backup is active ($LOCK)" >&2; exit 11; }
+  else
+    echo "FATAL: another remote backup is active ($LOCK)" >&2
+    exit 11
+  fi
+fi
+LOCK_HELD=1
+printf "%s\n" "$$" > "$LOCK/pid"
+
+PIDS=($(pidof earthd || true))
+if [ "${#PIDS[@]}" -ne 1 ] || [[ ! "${PIDS[0]}" =~ ^[0-9]+$ ]]; then
+  echo "FATAL: expected exactly 1 earthd PID, got ${#PIDS[@]} (${PIDS[*]:-none})" >&2
+  exit 10
+fi
+PID="${PIDS[0]}"
 
 rm -rf "$SNAP"
 mkdir -p "$SNAP/config" "$SNAP/data"
 
-(sleep 30; kill -CONT "$PID" 2>/dev/null) </dev/null >/dev/null 2>&1 &
+(
+  sleep 30 &
+  sp=$!
+  trap "kill $sp 2>/dev/null || true; exit 0" TERM INT
+  wait "$sp" 2>/dev/null || exit 0
+  kill -CONT "$PID" 2>/dev/null || true
+) </dev/null >/dev/null 2>&1 &
 WDOG=$!
 kill -STOP "$PID"
 
@@ -158,7 +215,8 @@ fi
 if [ -d /data/cosmovisor ]; then
   cp -al /data/cosmovisor "$SNAP/cosmovisor"
 fi
-for db in application.db blockstore.db evidence.db state.db tx_index.db snapshots; do
+# Exclude data/snapshots/ (regenerable state-sync chunks that may be mid-write).
+for db in application.db blockstore.db evidence.db state.db tx_index.db; do
   [ -e "/data/data/$db" ] || continue
   cp -al "/data/data/$db" "$SNAP/data/$db"
   find "$SNAP/data/$db" -type f -name "LOCK" -delete
@@ -179,9 +237,22 @@ if [ -d /data/wasm ]; then
 fi
 rm -f "$SNAP/data/priv_validator_state.json" "$SNAP/config/priv_validator_key.json"
 
+# Abort if the 30s watchdog already fired or earthd resumed before copy finished (torn snapshot guard).
+WDOG_STATE="$(awk "{print \$3}" "/proc/$WDOG/stat" 2>/dev/null || true)"
+if ! kill -0 "$WDOG" 2>/dev/null || [ -z "$WDOG_STATE" ] || [ "$WDOG_STATE" = "Z" ]; then
+  echo "FATAL: SIGCONT watchdog already exited during snapshot copy; refusing torn snapshot" >&2
+  exit 12
+fi
+PROC_STATE="$(awk "{print \$3}" "/proc/$PID/stat" 2>/dev/null || true)"
+if [ "$PROC_STATE" != "T" ]; then
+  echo "FATAL: earthd PID $PID is in state '\''$PROC_STATE'\'' (expected '\''T'\'' stopped); refusing torn snapshot" >&2
+  exit 13
+fi
+
 kill -CONT "$PID"
 PID=""
 kill "$WDOG" 2>/dev/null || true
+wait "$WDOG" 2>/dev/null || true
 WDOG=""
 
 ITEMS="config data"
@@ -190,7 +261,7 @@ ITEMS="config data"
 tar -C "$SNAP" -cf - $ITEMS | gzip -1 | base64
 '
 
-python3 "$HERE/bin/lease-shell.py" --dseq "$FULLNODE_DSEQ" --service node --timeout "$TIMEOUT" -- sh -c "$REMOTE_CMD" \
+python3 "$HERE/bin/lease-shell.py" --dseq "$FULLNODE_DSEQ" --service node --timeout "$TIMEOUT" -- bash -euo pipefail -c "$REMOTE_CMD" \
   | base64 -d \
   | gzip -dc \
   | zstd -T0 -3 -q -o "$OUT"
@@ -202,7 +273,9 @@ zstd -dc "$OUT" | tar -tf - > "$LIST"
 grep -q "^config/genesis\.json$" "$LIST" || { echo "FATAL: backup missing config/genesis.json" >&2; exit 1; }
 grep -q "^config/app\.toml$" "$LIST" || { echo "FATAL: backup missing config/app.toml" >&2; exit 1; }
 grep -q "^config/config\.toml$" "$LIST" || { echo "FATAL: backup missing config/config.toml" >&2; exit 1; }
+grep -q "^data/application\.db/" "$LIST" || { echo "FATAL: backup missing data/application.db" >&2; exit 1; }
 grep -q "^data/blockstore\.db/" "$LIST" || { echo "FATAL: backup missing data/blockstore.db" >&2; exit 1; }
+grep -q "^data/state\.db/" "$LIST" || { echo "FATAL: backup missing data/state.db" >&2; exit 1; }
 if grep -q "priv_validator_" "$LIST"; then
   echo "FATAL: backup unexpectedly contains priv_validator_* file" >&2
   exit 1
@@ -213,6 +286,10 @@ if grep -Eq "(^|/)LOCK$" "$LIST"; then
 fi
 if grep -Eq "^wasm/(wasm/)?cache/" "$LIST"; then
   echo "FATAL: backup unexpectedly contains host-specific wasm cache" >&2
+  exit 1
+fi
+if grep -Eq "^data/snapshots/" "$LIST"; then
+  echo "FATAL: backup unexpectedly contains data/snapshots/" >&2
   exit 1
 fi
 

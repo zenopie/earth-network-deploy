@@ -179,6 +179,60 @@ def connect(host, port, provider, timeout=60):
     )
 
 
+def _ws_pong_frame(payload: bytes, mask: bytes | None = None) -> bytes:
+    """Build a client-masked RFC 6455 Pong frame echoing the Ping payload."""
+    if len(payload) > 125:
+        payload = payload[:125]
+    m = mask if mask is not None else os.urandom(4)
+    masked = bytes(b ^ m[i & 3] for i, b in enumerate(payload))
+    return bytes((0x8A, 0x80 | len(payload))) + m + masked
+
+
+def _ws_pump(recv_fn, send_fn, initial_data: bytes, on_line):
+    """Read RFC 6455 frames until Close (opcode 8), reassembling fragments and echoing Pings."""
+    data = initial_data
+    frag_buf = None
+
+    def need(n):
+        nonlocal data
+        while len(data) < n:
+            chunk = recv_fn(65536)
+            if not chunk:
+                raise EOFError
+            data += chunk
+        out, data = data[:n], data[n:]
+        return out
+
+    while True:
+        hdr = need(2)
+        fin = (hdr[0] & 0x80) != 0
+        opcode, length = hdr[0] & 0x0F, hdr[1] & 0x7F
+        if length == 126:
+            length = struct.unpack(">H", need(2))[0]
+        elif length == 127:
+            length = struct.unpack(">Q", need(8))[0]
+        payload = need(length) if length else b""
+        if opcode in (1, 2):
+            if fin:
+                frag_buf = None
+                on_line(payload.decode("utf-8", "replace"))
+            else:
+                frag_buf = bytearray(payload)
+        elif opcode == 0:
+            if frag_buf is None:
+                frag_buf = bytearray(payload)
+            else:
+                frag_buf.extend(payload)
+            if fin:
+                msg = bytes(frag_buf).decode("utf-8", "replace")
+                frag_buf = None
+                on_line(msg)
+        elif opcode == 8:  # close
+            break
+        elif opcode == 9:  # ping -> pong echoing payload, masked as clients must
+            send_fn(_ws_pong_frame(payload))
+
+
 def ws_stream(host, port, path, token, on_line, provider="", timeout=60, raise_on_error=False):
     """Minimal RFC 6455 client: handshake, then read frames until the server closes."""
     key = base64.b64encode(os.urandom(16)).decode()
@@ -205,31 +259,8 @@ def ws_stream(host, port, path, token, on_line, provider="", timeout=60, raise_o
         sock.close()
         sys.exit(head.split(b"\r\n")[0].decode() + "\n" + data[:400].decode("utf-8", "replace"))
 
-    def need(n):
-        nonlocal data
-        while len(data) < n:
-            chunk = sock.recv(65536)
-            if not chunk:
-                raise EOFError
-            data += chunk
-        out, data = data[:n], data[n:]
-        return out
-
     try:
-        while True:
-            hdr = need(2)
-            opcode, length = hdr[0] & 0x0F, hdr[1] & 0x7F
-            if length == 126:
-                length = struct.unpack(">H", need(2))[0]
-            elif length == 127:
-                length = struct.unpack(">Q", need(8))[0]
-            payload = need(length) if length else b""
-            if opcode in (0, 1, 2):
-                on_line(payload.decode("utf-8", "replace"))
-            elif opcode == 8:  # close
-                break
-            elif opcode == 9:  # ping -> pong, masked as clients must
-                sock.sendall(b"\x8a\x80" + os.urandom(4))
+        _ws_pump(sock.recv, sock.sendall, data, on_line)
     except (EOFError, socket.timeout):
         if raise_on_error:
             raise

@@ -8,17 +8,15 @@
 # genesis has no IBC clients. The genesis sha this lease must run is pinned in
 # akash/genesis.sha256.
 #
-# ONE NODE. This lease is the chain's validator AND its full-history (archive)
-# RPC node: rpc.erth.network and lcd.erth.network are served from it through
-# its tunnel, and the privacy indexer (earth-network-backend) reads
-# block_results from rpc.erth.network starting at height 1. So this node keeps
-# everything -- pruning=nothing, ABCI responses kept, txs indexed, never state
-# synced -- and its data volume only ever grows. See "full history" in the env
-# below and the data volume sizing in the compute profile.
+# TWO-NODE ARCHITECTURE: this lease (akash/deploy.yaml, locked DSEQ in .env and
+# akash/validator-lease.lock) is the private validator and holds the consensus
+# key. Public rpc.erth.network / lcd.erth.network traffic is served by the
+# separate keyless fullnode lease (akash/fullnode.yaml, FULLNODE_DSEQ) via the
+# Cloudflare tunnel. Both nodes keep full history (pruning=nothing, ABCI
+# responses kept, txs indexed, never state synced).
 #
-# ONE lease (DSEQ in .env) signs with the consensus key from .env. Build it
-# with `--fullnode --no-statesync --validator-key --node-key --tunnel` (see
-# RELAUNCH.md, section 3):
+# Build this validator lease with `--fullnode --no-statesync --validator-key
+# --node-key` (NEVER --tunnel; see RELAUNCH.md, section 3):
 #
 #   --fullnode       keeps VALIDATOR_MNEMONIC out of the SDL. DEV_INIT=0
 #                    creates no account, so the node needs no mnemonic;
@@ -28,9 +26,10 @@
 #   --no-statesync   this node HAS the history; state sync would floor it.
 #   --validator-key  injects PRIV_VALIDATOR_KEY_B64. This is the one secret that
 #                    can double-sign.
-#   --tunnel         the real TUNNEL_TOKEN, so it serves rpc/lcd.
 #   --node-key       NODE_KEY_B64, so the lease presents the node id joiners
 #                    were told to dial from its first boot.
+#   (no --tunnel)    keeps TUNNEL_TOKEN as a placeholder on the validator;
+#                    --tunnel is passed ONLY on akash/fullnode.yaml.
 #
 # CAUTION, learned on 2026-09-01: --fullnode only keeps keys out of the SDL. It
 # does NOT remove a priv_validator_key.json already on a volume. A former

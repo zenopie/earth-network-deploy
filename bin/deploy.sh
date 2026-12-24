@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 #
-# Deploy a released tag to the Akash lease, in place.
+# Deploy a released tag to an Akash lease, in place.
 #
-#   FLAGS="--fullnode --no-statesync --validator-key --node-key --tunnel"
-#   bin/deploy.sh <tag> $FLAGS           update the running deployment
-#   bin/deploy.sh <tag> $FLAGS --print   build the SDL and show it, submit nothing
+# Validator (locked DSEQ, akash/deploy.yaml, NO --tunnel):
+#   bin/deploy.sh <tag> --fullnode --no-statesync --validator-key --node-key
+#
+# Public fullnode (explicit --dseq, akash/fullnode.yaml, NO --validator-key):
+#   bin/deploy.sh <tag> --sdl akash/fullnode.yaml --dseq <fullnode-dseq> --fullnode --no-statesync --tunnel
+#
+# Pass --print to build and validate the SDL without submitting anything.
 #
 # The flags are the ones the lease was created with (RELAUNCH.md, section 3).
 # Leaving one out drops a secret the node needs, or is refused.
@@ -49,41 +53,57 @@ else
 fi
 : "${DSEQ:?set DSEQ in .env, or pass --dseq — the deployment to update}"
 
-# Lock-aware 2-node guards (prevent double-sign, tunnel leak onto validator,
-# or pushing fullnode.yaml onto the locked validator DSEQ).
-SDL_NORM="${SDL_FILE#./}"
-LOCK_FILE="$HERE/akash/validator-lease.lock"
-LOCK_DSEQ=""
-if [ -f "$LOCK_FILE" ]; then
-  LOCK_DSEQ="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1])).get("dseq","")))' "$LOCK_FILE")"
-fi
+# Lock-aware strict 2-node bijection guards (fail closed on missing/corrupt lock):
+#   - Validator:  DSEQ == LOCK_DSEQ  <=>  akash/deploy.yaml  + --validator-key  + NO --tunnel
+#   - Fullnode:   akash/fullnode.yaml => explicit --dseq != LOCK_DSEQ, NO --validator-key
+SDL_NORM="$(python3 -c '
+import os, sys
+here, sdl = sys.argv[1], sys.argv[2]
+full = sdl if os.path.isabs(sdl) else os.path.join(here, sdl)
+print(os.path.relpath(os.path.realpath(full), os.path.realpath(here)))
+' "$HERE" "$SDL_FILE")"
 
-if [ "$HAS_VALKEY" = 1 ]; then
-  if [ -z "$LOCK_DSEQ" ]; then
-    echo "REFUSED: --validator-key requires akash/validator-lease.lock with a locked dseq" >&2
-    exit 1
-  fi
+LOCK_FILE="$HERE/akash/validator-lease.lock"
+if [ ! -f "$LOCK_FILE" ]; then
+  echo "REFUSED: missing $LOCK_FILE (fail closed: validator lease lock is required)" >&2
+  exit 1
+fi
+LOCK_DSEQ="$(python3 -c '
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+    v = str(d.get("dseq", "")).strip()
+except Exception as e:
+    sys.exit(f"REFUSED: corrupt {sys.argv[1]}: {e}")
+if not v or not v.isdigit():
+    sys.exit(f"REFUSED: {sys.argv[1]} has no valid numeric dseq")
+print(v)
+' "$LOCK_FILE")"
+
+if [ "$DSEQ" = "$LOCK_DSEQ" ] || [ "$SDL_NORM" = "akash/deploy.yaml" ] || [ "$HAS_VALKEY" = 1 ]; then
   if [ "$DSEQ" != "$LOCK_DSEQ" ]; then
-    echo "REFUSED: --validator-key targets DSEQ=$DSEQ, but akash/validator-lease.lock pins validator DSEQ=$LOCK_DSEQ (double-sign guard)" >&2
+    echo "REFUSED: validator deploy/key requires locked validator DSEQ=$LOCK_DSEQ (got DSEQ=$DSEQ; double-sign guard)" >&2
     exit 1
   fi
   if [ "$SDL_NORM" != "akash/deploy.yaml" ]; then
-    echo "REFUSED: --validator-key requires --sdl akash/deploy.yaml (got $SDL_FILE)" >&2
+    echo "REFUSED: locked validator DSEQ=$LOCK_DSEQ / --validator-key requires --sdl akash/deploy.yaml (got $SDL_FILE -> $SDL_NORM)" >&2
+    exit 1
+  fi
+  if [ "$HAS_VALKEY" != 1 ]; then
+    echo "REFUSED: locked validator DSEQ=$LOCK_DSEQ (akash/deploy.yaml) requires --validator-key (without it REQUIRE_NO_CONSENSUS_KEY=1 would crash-loop the validator)" >&2
     exit 1
   fi
   if [ "$HAS_TUNNEL" = 1 ]; then
-    echo "REFUSED: --validator-key cannot be combined with --tunnel (the validator must never attach to the public Cloudflare tunnel)" >&2
+    echo "REFUSED: validator DSEQ=$LOCK_DSEQ (--validator-key / akash/deploy.yaml) cannot be combined with --tunnel" >&2
     exit 1
   fi
-fi
-
-if [ "$SDL_NORM" = "akash/fullnode.yaml" ] || [ "$(basename "$SDL_NORM")" = "fullnode.yaml" ]; then
-  if [ "$HAS_VALKEY" = 1 ]; then
-    echo "REFUSED: $SDL_FILE must never be deployed with --validator-key" >&2
+elif [ "$SDL_NORM" = "akash/fullnode.yaml" ]; then
+  if [ -z "$TARGET_DSEQ" ]; then
+    echo "REFUSED: akash/fullnode.yaml requires an explicit --dseq <fullnode-dseq>" >&2
     exit 1
   fi
-  if [ -n "$LOCK_DSEQ" ] && [ "$DSEQ" = "$LOCK_DSEQ" ]; then
-    echo "REFUSED: $SDL_FILE cannot target locked validator DSEQ=$LOCK_DSEQ (REQUIRE_NO_CONSENSUS_KEY=1 would crash-loop the validator)" >&2
+  if [ "$DSEQ" = "$LOCK_DSEQ" ]; then
+    echo "REFUSED: akash/fullnode.yaml cannot target locked validator DSEQ=$LOCK_DSEQ" >&2
     exit 1
   fi
 fi

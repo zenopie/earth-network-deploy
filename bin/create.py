@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Create a NEW lease for the node, and print the DSEQ it got.
 
-  FLAGS="--fullnode --no-statesync --validator-key --node-key --tunnel"
-  bin/create.sh <tag> $FLAGS --var DSEQ                   cheapest bid, ask first
-  bin/create.sh <tag> $FLAGS --var DSEQ --provider akash1..  that provider's bid
-  bin/create.sh <tag> $FLAGS --var DSEQ --yes             do not ask
-  bin/create.sh <tag> $FLAGS --sdl-only                   build and validate, send nothing
+  # Validator (akash/deploy.yaml, NO --tunnel):
+  VAL_FLAGS="--fullnode --no-statesync --validator-key --node-key"
+  bin/create.sh <tag> $VAL_FLAGS --var DSEQ                   cheapest bid, ask first
+  bin/create.sh <tag> $VAL_FLAGS --var DSEQ --provider akash1..  that provider's bid
+  bin/create.sh <tag> $VAL_FLAGS --var DSEQ --yes             do not ask
+  bin/create.sh <tag> $VAL_FLAGS --sdl-only                   build and validate, send nothing
+
+  # Public fullnode (akash/fullnode.yaml, NO --validator-key):
+  bin/create.sh <tag> --sdl akash/fullnode.yaml --fullnode --no-statesync --tunnel --var FULLNODE_DSEQ
 
 With --validator-key it refuses a second validator lease for the same genesis
 (akash/validator-lease.lock, the Console API). This is NOT deploy.sh: a new
@@ -246,8 +250,9 @@ def main():
 
     if not args.fullnode:
         sys.exit(
-            "create.py: pass --fullnode (the validator is built with "
-            "--fullnode --no-statesync --validator-key --node-key --tunnel; "
+            "create.py: pass --fullnode (validator: "
+            "--fullnode --no-statesync --validator-key --node-key; "
+            "public fullnode: --sdl akash/fullnode.yaml --fullnode --no-statesync --tunnel; "
             "see RELAUNCH.md, section 3)"
         )
     if args.replace_validator_lease and not args.validator_key:
