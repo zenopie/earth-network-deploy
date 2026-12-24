@@ -16,7 +16,7 @@
     "used_consensus_keys: keys that signed an earlier chain under chain_id;",
     "never again."
   ],
-  "chain_id": "earth-3",
+  "chain_id": "earth-4",
   "operator": "earth1n6amvkgfrrgy6ulhurewnm0endkgye69fkcapr",
   "consensus_pubkey": "PGqvPN4CxEkxvvh3tSBX0SGeBgjMdqQwZkdHt8FRLm4=",
   "remove_accounts": [
