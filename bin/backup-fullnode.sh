@@ -19,12 +19,29 @@
 #     even on error or disconnect.
 set -euo pipefail
 
+ORIG_ARGS=("$@")
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE="${RCLONE_REMOTE:-gdrive:earth-4-backups}"
 KEEP=7
 LOCAL_ONLY=0
 OUT_DIR=""
 TIMEOUT=600
+
+# Pick a Python 3 interpreter with TLS 1.3 support: macOS /usr/bin/python3 links
+# LibreSSL 2.8.3 (no TLS 1.3), which fails Akash provider TLS handshakes with
+# TLSV1_ALERT_PROTOCOL_VERSION when invoked under LaunchAgent's minimal PATH.
+if [ -z "${PYTHON:-}" ]; then
+  for cand in python3 python3.13 python3.12 python3.11 python3.10 \
+              /opt/homebrew/bin/python3 /opt/homebrew/bin/python3.13 \
+              /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11; do
+    if command -v "$cand" >/dev/null 2>&1 \
+       && "$cand" -c 'import ssl, sys; sys.exit(0 if getattr(ssl, "HAS_TLSv1_3", False) else 1)' 2>/dev/null; then
+      PYTHON="$(command -v "$cand")"
+      break
+    fi
+  done
+  PYTHON="${PYTHON:-python3}"
+fi
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -38,9 +55,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-FULLNODE_DSEQ="$(python3 "$HERE/bin/_akash.py" get-env FULLNODE_DSEQ)"
-VALIDATOR_DSEQ="$(python3 "$HERE/bin/_akash.py" get-env DSEQ)"
+FULLNODE_DSEQ="$("$PYTHON" "$HERE/bin/_akash.py" get-env FULLNODE_DSEQ)"
+VALIDATOR_DSEQ="$("$PYTHON" "$HERE/bin/_akash.py" get-env DSEQ)"
 [ -n "$FULLNODE_DSEQ" ] || { echo "FATAL: FULLNODE_DSEQ is not set in .env" >&2; exit 1; }
+[[ "$FULLNODE_DSEQ" =~ ^[1-9][0-9]*$ ]] || {
+  echo "FATAL: FULLNODE_DSEQ must be a canonical positive integer (got '$FULLNODE_DSEQ')" >&2
+  exit 1
+}
 [ "$FULLNODE_DSEQ" != "$VALIDATOR_DSEQ" ] || {
   echo "FATAL: FULLNODE_DSEQ equals DSEQ ($VALIDATOR_DSEQ); refusing to snapshot the validator" >&2
   exit 1
@@ -57,35 +78,30 @@ fi
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 HEIGHT="$(curl -fsS --max-time 8 https://rpc.erth.network/status 2>/dev/null \
-  | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["sync_info"]["latest_block_height"])' 2>/dev/null || echo "0")"
+  | "$PYTHON" -c 'import json,sys; print(json.load(sys.stdin)["result"]["sync_info"]["latest_block_height"])' 2>/dev/null || echo "0")"
 [[ "$HEIGHT" =~ ^[0-9]+$ ]] || HEIGHT=0
 HEIGHT_PAD="$(printf '%012d' "$((10#$HEIGHT))")"
 NAME="earth-4-${STAMP}-h${HEIGHT_PAD}.tar.zst"
 
 LOCAL_LOCK="${BACKUP_LOCAL_LOCK:-/tmp/earth-4-backup.lock}"
-acquire_local_lock() {
-  if mkdir "$LOCAL_LOCK" 2>/dev/null; then
-    printf '%s\n' "$$" > "$LOCAL_LOCK/pid"
-    return 0
-  fi
-  if [ -f "$LOCAL_LOCK/pid" ]; then
-    local old_pid
-    old_pid="$(cat "$LOCAL_LOCK/pid" 2>/dev/null || true)"
-    if [ -n "$old_pid" ] && ! kill -0 "$old_pid" 2>/dev/null; then
-      rm -rf "$LOCAL_LOCK"
-      if mkdir "$LOCAL_LOCK" 2>/dev/null; then
-        printf '%s\n' "$$" > "$LOCAL_LOCK/pid"
-        return 0
-      fi
-    fi
-  fi
-  echo "FATAL: another backup-fullnode.sh is already running ($LOCAL_LOCK)" >&2
-  exit 1
-}
-acquire_local_lock
+if [ "${_EARTH_BACKUP_LOCKED:-0}" != "1" ]; then
+  exec "$PYTHON" -c '
+import fcntl, os, sys
+lock_path, script, *argv = sys.argv[1:]
+fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.stderr.write(f"FATAL: another backup-fullnode.sh is already running ({lock_path})\n")
+    sys.exit(1)
+os.set_inheritable(fd, True)
+os.environ["_EARTH_BACKUP_LOCKED"] = "1"
+os.execv("/bin/bash", ["bash", script, *argv])
+' "$LOCAL_LOCK" "${BASH_SOURCE[0]}" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
+fi
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK" "$LOCAL_LOCK"' EXIT
+trap 'rm -rf "$WORK"' EXIT
 OUT="$WORK/$NAME"
 
 # Print filenames to prune (oldest first) by parsed (timestamp, int_height),
@@ -93,7 +109,7 @@ OUT="$WORK/$NAME"
 # (earth-4-h123-STAMP.tar.zst) naming so pruning stays monotonic across every
 # power-of-10 height boundary.
 select_prune_targets() {
-  python3 -c '
+  "${PYTHON:-python3}" -c '
 import re, sys
 
 keep = int(sys.argv[1])
@@ -159,10 +175,8 @@ cleanup() {
     kill -CONT "$PID" 2>/dev/null || true
     PID=""
   fi
-  rm -rf "$SNAP"
   if [ "$LOCK_HELD" = "1" ]; then
-    rm -rf "$LOCK"
-    LOCK_HELD=0
+    rm -rf "$SNAP"
   fi
 }
 on_signal() {
@@ -173,18 +187,9 @@ on_signal() {
 trap cleanup EXIT
 trap on_signal HUP INT TERM PIPE
 
-if ! mkdir "$LOCK" 2>/dev/null; then
-  old_pid="$(cat "$LOCK/pid" 2>/dev/null || true)"
-  if [ -n "$old_pid" ] && ! kill -0 "$old_pid" 2>/dev/null; then
-    rm -rf "$LOCK"
-    mkdir "$LOCK" 2>/dev/null || { echo "FATAL: another remote backup is active ($LOCK)" >&2; exit 11; }
-  else
-    echo "FATAL: another remote backup is active ($LOCK)" >&2
-    exit 11
-  fi
-fi
+exec 9>"$LOCK"
+flock -n 9 || { echo "FATAL: another remote backup is active ($LOCK)" >&2; exit 11; }
 LOCK_HELD=1
-printf "%s\n" "$$" > "$LOCK/pid"
 
 PIDS=($(pidof earthd || true))
 if [ "${#PIDS[@]}" -ne 1 ] || [[ ! "${PIDS[0]}" =~ ^[0-9]+$ ]]; then
@@ -261,7 +266,7 @@ ITEMS="config data"
 tar -C "$SNAP" -cf - $ITEMS | gzip -1 | base64
 '
 
-python3 "$HERE/bin/lease-shell.py" --dseq "$FULLNODE_DSEQ" --service node --timeout "$TIMEOUT" -- bash -euo pipefail -c "$REMOTE_CMD" \
+"$PYTHON" "$HERE/bin/lease-shell.py" --dseq "$FULLNODE_DSEQ" --service node --timeout "$TIMEOUT" -- bash -euo pipefail -c "$REMOTE_CMD" \
   | base64 -d \
   | gzip -dc \
   | zstd -T0 -3 -q -o "$OUT"

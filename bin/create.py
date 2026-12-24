@@ -26,7 +26,6 @@ import sys
 import tempfile
 import time
 import urllib.error
-import yaml
 
 from _akash import CONSOLE, HERE, api, dig, load_env, redact
 
@@ -208,13 +207,37 @@ def pick_provider(bids, explicit_provider):
 
 
 def update_env_dseq(repo, dseq, explicit_var):
-    env_path = os.path.join(repo, ".env")
-    shutil.copy2(env_path, os.path.join(repo, ".env.bak"))
     var = explicit_var or "SYNC_DSEQ"
-    s = open(env_path).read()
-    s2, n = re.subn(r"^%s=.*$" % re.escape(var), "%s=%s" % (var, dseq), s, flags=re.M)
-    with open(env_path, "w") as fh:
-        fh.write(s2 if n else s.rstrip("\n") + "\n%s=%s\n" % (var, dseq))
+    if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", var):
+        raise ValueError(f"invalid .env variable name: {var!r}")
+    env_path = os.path.join(repo, ".env")
+    with open(env_path) as fh:
+        raw = fh.read()
+    bak_path = os.path.join(repo, ".env.bak")
+    bak_fd = os.open(bak_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(bak_fd, 0o600)
+    with os.fdopen(bak_fd, "w") as bfh:
+        bfh.write(raw)
+        bfh.flush()
+        os.fsync(bfh.fileno())
+
+    s2, n = re.subn(r"^%s=.*$" % re.escape(var), "%s=%s" % (var, dseq), raw, flags=re.M)
+    updated = s2 if n else raw.rstrip("\n") + "\n%s=%s\n" % (var, dseq)
+    if not updated.endswith("\n"):
+        updated += "\n"
+
+    tmp_fd, tmp_path = tempfile.mkstemp(prefix=".env.tmp.", dir=repo)
+    try:
+        os.fchmod(tmp_fd, 0o600)
+        with os.fdopen(tmp_fd, "w") as tfh:
+            tfh.write(updated)
+            tfh.flush()
+            os.fsync(tfh.fileno())
+        os.replace(tmp_path, env_path)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
     if explicit_var:
         print(f"{explicit_var} written to .env; DSEQ and SYNC_DSEQ left untouched")
     else:
@@ -292,6 +315,7 @@ def main():
             check=True,
         )
         sdl_text = open(sdl_path).read()
+        import yaml
         node_image = yaml.safe_load(sdl_text)["services"]["node"]["image"]
         genesis_pin = open(os.path.join(HERE, "akash/genesis.sha256")).read().split()[0]
         subprocess.run(

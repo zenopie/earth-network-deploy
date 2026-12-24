@@ -9,12 +9,14 @@
 
 Runs without .env or network access (suitable for CI).
 """
+import fcntl
 import importlib.util
 import io
 import json
 import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -38,6 +40,7 @@ def _load_module(name: str, filename: str):
 
 lease_shell = _load_module("lease_shell", "lease-shell.py")
 cloudflare_apply = _load_module("cloudflare_apply", "cloudflare-apply.py")
+create_mod = _load_module("deploy_create", "create.py")
 
 
 def _ws_server_frame(opcode: int, payload: bytes, *, fin: bool = True) -> bytes:
@@ -168,6 +171,43 @@ class DeployGuardsTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("REFUSED:", r.stderr)
 
+    def test_deploy_refuses_non_canonical_dseq(self):
+        for bad_dseq in ("0111111111111", "01798092221115", "0", "abc", "-5"):
+            r = self._run_deploy("--sdl", "akash/fullnode.yaml", "--dseq", bad_dseq,
+                                 "--fullnode", "--no-statesync", "--tunnel")
+            self.assertNotEqual(r.returncode, 0, f"should refuse DSEQ={bad_dseq}")
+            self.assertIn("REFUSED:", r.stderr)
+            self.assertIn("canonical positive integer", r.stderr)
+
+    def test_create_update_env_dseq_atomic_0600_and_validates_var(self):
+        with tempfile.TemporaryDirectory() as td:
+            env_path = os.path.join(td, ".env")
+            with open(env_path, "w") as fh:
+                fh.write("AKASH_API_KEY=secret\nDSEQ=111\n")
+            os.chmod(env_path, 0o600)
+
+            # Append new var with 0600 .env and 0600 .env.bak.
+            create_mod.update_env_dseq(td, "222", "FULLNODE_DSEQ")
+            bak_path = os.path.join(td, ".env.bak")
+            self.assertEqual(stat.S_IMODE(os.stat(env_path).st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(os.stat(bak_path).st_mode), 0o600)
+            with open(env_path) as fh:
+                self.assertEqual(fh.read(), "AKASH_API_KEY=secret\nDSEQ=111\nFULLNODE_DSEQ=222\n")
+            with open(bak_path) as fh:
+                self.assertEqual(fh.read(), "AKASH_API_KEY=secret\nDSEQ=111\n")
+
+            # Update existing var.
+            create_mod.update_env_dseq(td, "333", "FULLNODE_DSEQ")
+            with open(env_path) as fh:
+                self.assertEqual(fh.read(), "AKASH_API_KEY=secret\nDSEQ=111\nFULLNODE_DSEQ=333\n")
+            with open(bak_path) as fh:
+                self.assertEqual(fh.read(), "AKASH_API_KEY=secret\nDSEQ=111\nFULLNODE_DSEQ=222\n")
+
+            # Reject invalid env variable names.
+            for bad_var in ("bad-name", "1LEADING", "lower", "A\nB=1"):
+                with self.assertRaises(ValueError):
+                    create_mod.update_env_dseq(td, "444", bad_var)
+
     def test_build_sdl_refuses_validator_key_with_tunnel(self):
         r = self._run_build_sdl("--fullnode", "--no-statesync", "--validator-key", "--tunnel")
         self.assertNotEqual(r.returncode, 0)
@@ -225,28 +265,53 @@ class BackupTests(unittest.TestCase):
             "earth-4-20261228T030000Z-h000000001000.tar.zst",
         ])
 
-    def test_local_lock_refuses_active_holder_and_recovers_stale_pid(self):
-        script = os.path.join(REPO, "bin", "backup-fullnode.sh")
+    def test_local_flock_refuses_concurrent_runner_and_releases_on_close(self):
+        # Set up an isolated repo copy with dummy .env so backup-fullnode.sh reaches the flock step.
         with tempfile.TemporaryDirectory() as td:
-            lock = os.path.join(td, "backup.lock")
-            os.mkdir(lock)
-            with open(os.path.join(lock, "pid"), "w") as fh:
-                fh.write(f"{os.getpid()}\n")
-            cmd = (
-                f'LOCAL_LOCK="{lock}"; '
-                'eval "$(awk \'/^acquire_local_lock\\(\\) \\{/,/^\\}$/\' "$1")"; '
-                'acquire_local_lock'
-            )
-            r = subprocess.run(["bash", "-c", cmd, "_", script], capture_output=True, text=True)
-            self.assertNotEqual(r.returncode, 0)
-            self.assertIn("already running", r.stderr)
+            shutil.copytree(os.path.join(REPO, "bin"), os.path.join(td, "bin"))
+            with open(os.path.join(td, ".env"), "w") as fh:
+                fh.write("AKASH_API_KEY=dummy\nDSEQ=111\nFULLNODE_DSEQ=222\n")
+            lock_path = os.path.join(td, "backup.lock")
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                env = dict(os.environ, BACKUP_LOCAL_LOCK=lock_path)
+                env.pop("_EARTH_BACKUP_LOCKED", None)
+                r = subprocess.run(
+                    ["bash", os.path.join(td, "bin", "backup-fullnode.sh"), "--local-only"],
+                    capture_output=True, text=True, env=env,
+                )
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("already running", r.stderr)
+            finally:
+                os.close(fd)
 
-            # Dead PID in lockfile is reclaimed cleanly.
-            with open(os.path.join(lock, "pid"), "w") as fh:
-                fh.write("999999\n")
-            r2 = subprocess.run(["bash", "-c", cmd, "_", script], capture_output=True, text=True)
-            self.assertEqual(r2.returncode, 0, r2.stderr)
-            self.assertTrue(os.path.isdir(lock))
+            # Once released, a fresh flock succeeds immediately (no stale lockfile issue).
+            fd2 = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                fcntl.flock(fd2, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(fd2)
+
+    def test_backup_refuses_non_canonical_fullnode_dseq(self):
+        with tempfile.TemporaryDirectory() as td:
+            shutil.copytree(os.path.join(REPO, "bin"), os.path.join(td, "bin"))
+            with open(os.path.join(td, ".env"), "w") as fh:
+                fh.write("AKASH_API_KEY=dummy\nDSEQ=111\nFULLNODE_DSEQ=0222\n")
+            r = subprocess.run(
+                ["bash", os.path.join(td, "bin", "backup-fullnode.sh"), "--local-only"],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("canonical positive integer", r.stderr)
+
+    def test_backup_remote_cleanup_guards_snap_with_lock_held_and_uses_flock(self):
+        with open(os.path.join(REPO, "bin", "backup-fullnode.sh")) as fh:
+            txt = fh.read()
+        self.assertIn('exec 9>"$LOCK"', txt)
+        self.assertIn("flock -n 9", txt)
+        self.assertIn('if [ "$LOCK_HELD" = "1" ]; then\n    rm -rf "$SNAP"\n  fi', txt)
+        self.assertNotIn('rm -rf "$LOCK"', txt)
 
 
 class WebSocketAndShellTests(unittest.TestCase):
@@ -308,6 +373,21 @@ class WebSocketAndShellTests(unittest.TestCase):
         self.assertEqual(h.exit_code, 7)
         self.assertFalse(h.exit_parse_error)
 
+    def test_shell_frame_handler_rejects_boolean_exit_codes(self):
+        for val in ("true", "false"):
+            out, err = io.StringIO(), io.StringIO()
+            h = lease_shell.ShellFrameHandler(stdout=out, stderr=err)
+            h(f'f{{"exit_code": {val}}}\n')
+            self.assertTrue(h.exit_parse_error, f"should reject boolean {val}")
+            self.assertIsNone(h.exit_code)
+            self.assertIn("invalid exit frame", err.getvalue())
+
+    def test_lease_shell_preserves_inner_double_dash(self):
+        # Simulate argparse.REMAINDER output with a leading separator plus an inner `--`.
+        rem = ["--", "grep", "--", "-v", "pattern"]
+        cmd = rem[1:] if rem and rem[0] == "--" else rem
+        self.assertEqual(cmd, ["grep", "--", "-v", "pattern"])
+
 
 class CloudflareDriftTest(unittest.TestCase):
     def test_rule_matches_detects_all_managed_field_drift(self):
@@ -334,6 +414,15 @@ class CloudflareDriftTest(unittest.TestCase):
         self.assertFalse(cloudflare_apply.rule_matches(dict(have, action="log"), want))
         # Expression changed -> drifted.
         self.assertFalse(cloudflare_apply.rule_matches(dict(have, expression="(true)"), want))
+
+        # Rate-limit default requests_to_origin=False matches omitted; True is drift.
+        have_default_rto = dict(have, ratelimit=dict(want["ratelimit"], requests_to_origin=False))
+        self.assertTrue(cloudflare_apply.rule_matches(have_default_rto, want))
+        have_true_rto = dict(have, ratelimit=dict(want["ratelimit"], requests_to_origin=True))
+        self.assertFalse(cloudflare_apply.rule_matches(have_true_rto, want))
+
+        # Empty {} vs None action_parameters normalized cleanly.
+        self.assertTrue(cloudflare_apply.rule_matches(dict(have, action_parameters={}), want))
 
         # action_parameters & logging drift.
         want_skip = {

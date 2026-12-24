@@ -31,9 +31,16 @@ def rule_matches(have_rule, want_rule):
     if not have_rule or have_rule.get("enabled", True) is not True:
         return False
     for field in ("expression", "action", "ratelimit", "action_parameters", "logging"):
-        if field in want_rule or field in have_rule:
-            if have_rule.get(field) != want_rule.get(field):
-                return False
+        hv = have_rule.get(field)
+        wv = want_rule.get(field)
+        if field == "action_parameters":
+            hv = hv or None
+            wv = wv or None
+        elif field == "ratelimit" and isinstance(hv, dict) and isinstance(wv, dict):
+            hv = {"requests_to_origin": False, **hv}
+            wv = {"requests_to_origin": False, **wv}
+        if hv != wv:
+            return False
     return True
 
 
@@ -104,7 +111,7 @@ def main():
     for phase, ours in (("http_request_firewall_custom", custom), ("http_ratelimit", ratelimit),
                         ("http_request_cache_settings", cache)):
         r = cf("GET", f"/zones/{zid}/rulesets/phases/{phase}/entrypoint")
-        existing = r["result"]["rules"] if r.get("success") else []
+        existing = ((r.get("result") or {}).get("rules") or []) if r.get("success") else []
         keep = [x for x in existing if not str(x.get("ref", "")).startswith("earth-")]
         have = {x.get("ref"): x for x in existing if str(x.get("ref", "")).startswith("earth-")}
         same = len(have) == len(ours) and all(rule_matches(have.get(o["ref"]), o) for o in ours)

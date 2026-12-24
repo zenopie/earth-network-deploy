@@ -13,7 +13,6 @@ import json
 import os
 import re
 import sys
-import yaml
 
 from _akash import load_env
 
@@ -552,6 +551,7 @@ def main():
     with open(args.out, "w") as fh:
         fh.write(s)
 
+    import yaml
     d = yaml.safe_load(s)
     assert d["version"] == "2.0", f'version became {d["version"]!r}'
     svcs = d["services"]

@@ -61,7 +61,7 @@ class ShellFrameHandler:
                 self.stderr.write(body)
                 self.stderr.flush()
                 return
-            if not isinstance(code, int):
+            if isinstance(code, bool) or not isinstance(code, int):
                 self.exit_parse_error = True
                 self.stderr.write(f"[invalid exit frame: {body}]\n")
                 self.stderr.flush()
@@ -85,7 +85,7 @@ def main():
     ap.add_argument("cmd", nargs=argparse.REMAINDER, help="command to run, after a bare --")
     args = ap.parse_args()
 
-    cmd = [c for c in args.cmd if c != "--"]
+    cmd = args.cmd[1:] if args.cmd and args.cmd[0] == "--" else args.cmd
     if not cmd:
         sys.exit("give a command, e.g.  --service node -- df -h /data")
 

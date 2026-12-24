@@ -52,6 +52,10 @@ else
   DSEQ="$(python3 "$HERE/bin/_akash.py" get-env DSEQ)"
 fi
 : "${DSEQ:?set DSEQ in .env, or pass --dseq — the deployment to update}"
+if [[ ! "$DSEQ" =~ ^[1-9][0-9]*$ ]]; then
+  echo "REFUSED: DSEQ must be a canonical positive integer (got '$DSEQ')" >&2
+  exit 1
+fi
 
 # Lock-aware strict 2-node bijection guards (fail closed on missing/corrupt lock):
 #   - Validator:  DSEQ == LOCK_DSEQ  <=>  akash/deploy.yaml  + --validator-key  + NO --tunnel
@@ -69,14 +73,14 @@ if [ ! -f "$LOCK_FILE" ]; then
   exit 1
 fi
 LOCK_DSEQ="$(python3 -c '
-import json, sys
+import json, re, sys
 try:
     d = json.load(open(sys.argv[1]))
     v = str(d.get("dseq", "")).strip()
 except Exception as e:
     sys.exit(f"REFUSED: corrupt {sys.argv[1]}: {e}")
-if not v or not v.isdigit():
-    sys.exit(f"REFUSED: {sys.argv[1]} has no valid numeric dseq")
+if not re.fullmatch(r"[1-9][0-9]*", v):
+    sys.exit(f"REFUSED: {sys.argv[1]} has no valid canonical positive integer dseq ({v!r})")
 print(v)
 ' "$LOCK_FILE")"
 
