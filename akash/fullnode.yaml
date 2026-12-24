@@ -1,0 +1,707 @@
+# Akash SDL — the chain's validator: the node, its request filter (edge), its
+# Cloudflare tunnel, the relayer.
+#
+# PRIVACY RELAUNCH (fresh genesis, see RELAUNCH.md at the repo root). What
+# changed in this file for it: the app mempool is pinned to the no-op mempool
+# (EARTHD_MEMPOOL_MAX_TXS=-1), the fee floor is ERTH only, the node keeps full
+# history, and the relayer's pinned IBC ids are commented out because a new
+# genesis has no IBC clients. The genesis sha this lease must run is pinned in
+# akash/genesis.sha256.
+#
+# ONE NODE. This lease is the chain's validator AND its full-history (archive)
+# RPC node: rpc.erth.network and lcd.erth.network are served from it through
+# its tunnel, and the privacy indexer (earth-network-backend) reads
+# block_results from rpc.erth.network starting at height 1. So this node keeps
+# everything -- pruning=nothing, ABCI responses kept, txs indexed, never state
+# synced -- and its data volume only ever grows. See "full history" in the env
+# below and the data volume sizing in the compute profile.
+#
+# ONE lease (DSEQ in .env) signs with the consensus key from .env. Build it
+# with `--fullnode --no-statesync --validator-key --node-key --tunnel` (see
+# RELAUNCH.md, section 3):
+#
+#   --fullnode       keeps VALIDATOR_MNEMONIC out of the SDL. DEV_INIT=0
+#                    creates no account, so the node needs no mnemonic;
+#                    keeping it off this lease is why governance transactions
+#                    are signed from the operator's machine. RELAYER_MNEMONIC
+#                    goes in only with --relayer (and ENABLED=true).
+#   --no-statesync   this node HAS the history; state sync would floor it.
+#   --validator-key  injects PRIV_VALIDATOR_KEY_B64. This is the one secret that
+#                    can double-sign.
+#   --tunnel         the real TUNNEL_TOKEN, so it serves rpc/lcd.
+#   --node-key       NODE_KEY_B64, so the lease presents the node id joiners
+#                    were told to dial from its first boot.
+#
+# CAUTION, learned on 2026-09-01: --fullnode only keeps keys out of the SDL. It
+# does NOT remove a priv_validator_key.json already on a volume. A former
+# validator's volume will sign from that file the moment earthd starts. See
+# node/entrypoint.sh, which now refuses to start on that.
+#
+# The ads-for-gas service is its own repo, its own image and its own lease
+# (earth-network-backend). That separation is deliberate: closing a lease
+# destroys its volumes, and this one holds the chain's — genesis, the
+# validator's consensus key, every account.
+#
+# Closing this lease destroys the chain. Structural edits (adding a service,
+# changing resources or exposed ports) cannot be applied in place and require
+# exactly that. Image and env changes go in with PUT /v1/deployments/{dseq}
+# and keep the volumes. See README.md in this directory.
+
+version: "2.0"
+
+services:
+  # --- the chain -----------------------------------------------------------
+  node:
+    # This repository's node image (node/Dockerfile): the chain release's
+    # generic image, by digest (node/base.pin), plus our entrypoint (keys from
+    # the env, the keyless guard, refusing a foreign genesis), cosmovisor and
+    # the relayer. bin/build-node.sh --pin builds and pushes it and writes this
+    # line and the relayer's, with the base it was built FROM as the comment
+    # (RELAUNCH.md 1.5). PLACEHOLDER (all zeros) until then.
+    #
+    # bin/deploy.sh and bin/create.sh take the chain release tag, resolve its
+    # image digest (bin/digest.sh) and build-sdl.py refuses unless that is
+    # node/base.pin and this line's FROM: the node image deployed is the one
+    # built on that release. A tag is mutable and a digest is not, and on a
+    # chain the difference between "the image I tested" and "an image with
+    # that name" is a consensus failure.
+    image: ghcr.io/zenopie/earth-network-node@sha256:543f89f3caf71d06847faf76bd9191decb29ac440e3b47dea8160c0e5792d1cf  # FROM ghcr.io/zenopie/earth-network-chain@sha256:8ad1e17a55ef06efbd68356fea9f0f1af3fb54ee517fb8ebd49f247de670b711
+
+    env:
+      # No CHAIN_ID: the entrypoint reads it from the image's genesis.
+      - MONIKER=earth-akash-public
+      # Free transactions mean free spam. Per-node config, not a chain parameter,
+      # so this is a restart to change and not a governance vote. ~500uerth on a
+      # typical transaction.
+      #
+      # ERTH only, never uanml: ANML exists only in the shielded pool and the
+      # chain refuses it as a fee. Private (unsigned) transactions pay their fee
+      # from a shielded note, and CheckTx holds that fee to this same floor; a
+      # private tx's gas is dominated by its fixed proof-verification charge
+      # (x/shielded params proof_verification_gas, 2M at genesis), so a private
+      # tx costs about 0.01 ERTH at this price. The backend's gas note
+      # (/gas/register) has to cover a registration at this price -- raise one,
+      # check the other.
+      - MIN_GAS_PRICES=0.005uerth
+      #
+      # REQUIRED on the privacy chain: the SDK's no-op app mempool.
+      #
+      # Private txs (claims, votes, transfers, stake) have no signer. The SDK's
+      # priority and sender-nonce app mempools key txs by signer and sequence
+      # and reject a zero-signer tx outright, so any max-txs >= 0 makes this
+      # node refuse every private tx in CheckTx -- and as the validator, never
+      # propose one. -1 is the SDK default, so a fresh app.toml is already
+      # right; this pins it against a template or an edit that changes it.
+      # (chain app/ante.go, "nodes must run the no-op app mempool".)
+      #
+      # Set through the environment because the entrypoint does not write the
+      # [mempool] section and app.toml lives on the volume. earthd's server
+      # viper reads EARTHD_-prefixed env (the binary's name) with "." and "-"
+      # mapped to "_", and env wins over app.toml -- checked against viper
+      # v1.21.0, the version the chain builds with.
+      - EARTHD_MEMPOOL_MAX_TXS=-1
+      #
+      # DEV_INIT=0: join the image's genesis. On a fresh volume the entrypoint
+      # installs /etc/earth/genesis.json, checks it against the .sha256 baked
+      # beside it, creates no keys and waits for genesis_time. Blocks come only
+      # because networks/genesis.json carries the gentx naming the consensus key
+      # build-sdl.py injects. (DEV_INIT=1 would build a throwaway chain with its
+      # own genesis_time and gentx on every fresh volume.)
+      #
+      # The genesis this lease must run is pinned in akash/genesis.sha256; run
+      # `bin/check-genesis.sh <tag>` before deploying the launch tag.
+      - DEV_INIT=0
+
+      # --- peers ------------------------------------------------------------
+      # No state sync, deliberately: this node holds the history from block 1.
+      # STATESYNC_* would floor it at the trust height. No peers either: it is
+      # the chain's only node, and an explicitly empty value says so.
+      - PERSISTENT_PEERS=6ad7347a1e15cc3a247347e152fee9fdd7ed2440@provider.h6i-dedicated.eu-se-1.digitalfrontier.so:31694
+      #
+      # The consensus key the genesis gentx names, and the node key that fixes
+      # the peer id, are injected from .env by bin/build-sdl.py. Without the
+      # first, a reset volume comes up as a validator with no voting power and
+      # the chain has no signer at all.
+      #
+      # NO RESET_ON_GENESIS_MISMATCH (final audit BD-1). That cutover switch made
+      # the entrypoint `rm -rf` config/ and data/ whenever the volume's genesis
+      # differed from the image's. This volume is the chain's only copy of its
+      # state, so one later image with a regenerated networks/genesis.json would
+      # have destroyed the chain and re-signed heights 1.. with the same key.
+      # Without it a mismatch makes the entrypoint refuse to start, which is the
+      # right failure. bin/build-sdl.py refuses an SDL that sets it.
+      #
+      # EXTERNAL_ADDRESS, what peers are told to dial: unset until the lease
+      # exists, because the provider assigns the p2p port. Read it from the
+      # lease status and set it with an in-place env PUT once the pod is Ready
+      # (RELAUNCH.md, section 7). Unset, the node advertises its pod address and
+      # cannot be dialled inbound; it still dials out.
+      #
+      # ---- upgrades --------------------------------------------------------
+      #
+      # Run earthd under cosmovisor. At an upgrade height the chain halts on
+      # purpose and will not continue on the old binary; without this, that halt
+      # lasts until a human redeploys this file with a new image digest. With it,
+      # cosmovisor reads the plan the chain wrote, downloads the binary the
+      # governance proposal names, checks it against the checksum in the URL,
+      # swaps it in and restarts.
+      #
+      # The binary it downloads is a release tarball from the chain repo, which
+      # carries its own lib/ -- earthd links libwasmvm dynamically and the two
+      # are version-locked, so an upgrade that changed the CosmWasm version would
+      # otherwise start the new binary against the old image's libwasmvm.
+      # An upgrade the validator cannot apply unattended is a halt that lasts
+      # until a human notices.
+      #
+      # Cosmovisor's CheckUpdate confirms the plan height by spawning a second
+      # earthd to ask the node its own RPC, and the node has already panicked.
+      # Still RPC-only in cosmovisor v1.7.3 (cosmos-sdk #23720). At 2 CPU it
+      # wins that race comfortably, and each restart is another attempt.
+      #
+      # KEEP THE IMAGE AT THE PRE-UPGRADE TAG. cosmovisor runs
+      # cosmovisor/current if it exists, else cosmovisor/genesis/bin, which the
+      # entrypoint re-points at the image every boot. Deploying the new tag
+      # before the plan height would run the new binary early — its message
+      # handling changes the moment it starts, not at the upgrade height. Let
+      # cosmovisor download the binary named in the plan and swap it itself.
+      #
+      # After the first successful upgrade, `current` outranks genesis/bin, so a
+      # later `deploy.sh <newtag>` restarts the pod, reports success and changes
+      # nothing about the running binary.
+      - USE_COSMOVISOR=true
+      #
+      # Defaults the entrypoint already sets, spelled out because they are worth
+      # seeing at the deployment level:
+      #
+      #   DAEMON_DOWNLOAD_MUST_HAVE_CHECKSUM=true
+      #     never turn this off. With downloads on, the checksum is the only
+      #     thing tying what runs to what governance approved.
+      #
+      # After an upgrade, the running binary is the downloaded one, not the one
+      # in the pinned digest above. `earthd version` and the image digest will
+      # disagree until the digest is bumped to match -- that is expected.
+      #
+      # Skip cosmovisor's pre-upgrade backup. The backup copies all of data/,
+      # so it needs the volume to hold two copies of chain state at once. On a
+      # full-history node data/ only grows, and a filled disk crash-loops the
+      # pod (a crash-looping pod cannot be replaced by an in-place PUT). The
+      # rollback it offered (an upgrade handler that corrupts state) is
+      # instead: halt, export, fix by governance.
+      - UNSAFE_SKIP_BACKUP=true
+      #
+      # ---- full history ----------------------------------------------------
+      #
+      # This node is also the archive node. The privacy indexer downloads every
+      # block's results from height 1 through rpc.erth.network; a missing
+      # height is a hole wallets cannot scan past, and nothing refills it on
+      # this volume. bin/build-sdl.py refuses an SDL without all of these.
+      #
+      # Read by earthd itself from EARTHD_-prefixed env, which overrides
+      # app.toml and config.toml (both on the volume; the entrypoint writes
+      # none of these sections).
+      #
+      # app.toml: keep every state version, so a query at any height answers.
+      - EARTHD_PRUNING=nothing
+      # app.toml: never prune a block. 0 is the default; pinned.
+      - EARTHD_MIN_RETAIN_BLOCKS=0
+      # config.toml [storage]: keep FinalizeBlock responses. The indexer's whole
+      # input is /block_results; with this true they are dropped once applied.
+      - EARTHD_STORAGE_DISCARD_ABCI_RESPONSES=false
+      # config.toml [tx_index]: index txs, so /tx and /tx_search answer.
+      - EARTHD_TX_INDEX_INDEXER=kv
+      # app.toml index-events: which event attributes the kv indexer indexes.
+      # Empty (the SDK default) indexes every attribute, and every address
+      # event then becomes searchable, which is a whole-history scan on
+      # this signer: CometBFT loads every match of a search before it pages
+      # and cannot cancel it, and the fee collector is the recipient of every
+      # tx (round-5 R5-E-1). The edge filter serves only `tx.height=N`
+      # searches; this is the node's own half. Only the IBC packet keys an
+      # rly relayer searches by (node/relayer.sh talks to node:26657
+      # directly) are indexed. tx.hash and tx.height are always indexed, so
+      # lookups by hash and per-block searches still answer.
+      # bin/build-sdl.py refuses an SDL without it, or with an address key.
+      - EARTHD_INDEX_EVENTS=send_packet.packet_sequence send_packet.packet_src_channel send_packet.packet_dst_channel recv_packet.packet_sequence recv_packet.packet_src_channel recv_packet.packet_dst_channel write_acknowledgement.packet_sequence write_acknowledgement.packet_src_channel write_acknowledgement.packet_dst_channel acknowledge_packet.packet_sequence acknowledge_packet.packet_src_channel acknowledge_packet.packet_dst_channel timeout_packet.packet_sequence timeout_packet.packet_src_channel timeout_packet.packet_dst_channel
+      # Never state sync (no STATESYNC_* here; see "peers" above): state sync
+      # floors a node at its trust height and CometBFT never backfills below it.
+      #
+      # ---- browser access -------------------------------------------------
+      #
+      # Measured against this deployment on 2026-08-20: the LCD answers every
+      # origin with `access-control-allow-origin: *`, and the RPC answers with no
+      # CORS headers at all — not from the node (cors_allowed_origins = []) and
+      # not from Cloudflare, which adds none. So the web app's page-level traffic
+      # has been going to the LCD, and a browser has never been able to reach the
+      # RPC cross-origin on any deployment of this chain.
+      #
+      # Keplr hides part of that: signing happens in the extension and
+      # keplr.sendTx broadcasts from its background context, neither of which is
+      # subject to page CORS. Anything the page does itself — a StargateClient
+      # query, a SigningStargateClient broadcast — is.
+      - RPC_CORS_ORIGINS=https://erth.network
+      #
+      # The LCD is all-or-nothing: the SDK's API server has a bool and no
+      # allowlist, so this is literally `*`. Scoping it belongs at Cloudflare,
+      # which already terminates both hostnames and can rewrite the header per
+      # origin. At launch the browser-facing LCD should be a separate service
+      # from the block producer; while one node is both, this is the trade.
+      - API_UNSAFE_CORS=1
+      #
+      # ---- public query limits (final audit BD-6) ----------------------------
+      #
+      # rpc.erth.network and lcd.erth.network are served by THIS process, the
+      # network's only signer. A flood of expensive queries competes with
+      # consensus for its 2 CPUs and its disk. These bound what one burst can
+      # take; the allowlist and per-class caps are the edge filter's, the per-IP
+      # limits Cloudflare's (akash/README.md, "Public RPC and LCD"). Read by
+      # earthd from EARTHD_-prefixed env, like the history settings above.
+      # bin/build-sdl.py refuses an SDL without them.
+      #
+      # app.toml query-gas-limit: gas cap for one gRPC/LCD/abci_query query (0,
+      # the SDK default, is unbounded). The largest legitimate query is the
+      # backend's 1,000-entry Query/Handles page, a few million gas; 50M leaves
+      # an order of magnitude over that and stops a query that walks a whole
+      # store at a historical height. Simulate is not affected (see
+      # simulation_gas_limit). /store/ raw queries and tx search do not go
+      # through it (the edge filter narrows those to fixed reads and one
+      # block's txs, a few at a time).
+      - EARTHD_QUERY_GAS_LIMIT=50000000
+      # app.toml [wasm] simulation_gas_limit: the gas a simulated signed tx
+      # may burn. A simulate needs no fee and no valid signature, and contract
+      # code burns ~1 ms of CPU per 7k gas, so unset (wasmd's fallback is the
+      # 100M block limit) one anonymous simulate could take ~15 s of the
+      # signer's CPU (round-5 R5-E-2). 10M is the chain's own default
+      # (app/ante.go) and ~5x a typical contract execute; private txs are not
+      # affected (their flat proof prices are simulated up to the block
+      # limit). bin/build-sdl.py refuses an SDL without it.
+      - EARTHD_WASM_SIMULATION_GAS_LIMIT=10000000
+      # config.toml [rpc]: every client reaches 26657 through the edge filter
+      # (whose own caps total well under this), so this caps concurrent RPC
+      # requests (default 900).
+      - EARTHD_RPC_MAX_OPEN_CONNECTIONS=100
+      # Websocket subscribers, each also a broadcast_tx_commit in flight
+      # (default 100). 0 refuses every subscribe and broadcast_tx_commit
+      # (rpc/core/events.go, mempool.go: NumClients() >= max). No client of
+      # this chain subscribes: wallets, web app and backend poll by hash, the
+      # relayer (rly v2) polls, and the edge filter refuses /websocket.
+      # Keplr's own send screen subscribes for its "tx confirmed" notice; that
+      # notice does not appear, the send itself goes through.
+      - EARTHD_RPC_MAX_SUBSCRIPTION_CLIENTS=0
+      # The unsafe routes (dial_seeds, dial_peers, unsafe_flush_mempool, the
+      # profiler) stay off. false is the default; pinned.
+      - EARTHD_RPC_UNSAFE=false
+      # app.toml [api]: concurrent LCD connections (default 1000).
+      - EARTHD_API_MAX_OPEN_CONNECTIONS=200
+      #
+      # ---- no logs (NO_LOGS.md) ---------------------------------------------
+      #
+      # Client traffic reaches this node only through cloudflared, so the node
+      # never sees a client's IP (only the connector's pod address), and it does
+      # not log request paths at info. rpc-server is held at error anyway: at
+      # info it logs each websocket connection's remote address, at debug every
+      # request. bin/build-sdl.py refuses debug or trace anywhere in this.
+      - EARTHD_LOG_LEVEL=*:info,rpc-server:error
+      #
+      # No VALIDATOR_COINS / VALIDATOR_BONDED, on purpose: they were the
+      # textual anchor the devnet build injected VALIDATOR_MNEMONIC after, so
+      # without them this file cannot acquire the operator key by accident.
+      # build-sdl.py --fullnode keeps the mnemonic out of the submitted copy.
+      #
+      # Remote consensus signer. The node stops holding its own consensus key
+      # and asks tmkms for every signature instead — see REMOTE_SIGNER.md.
+      #
+      # This FAILS CLOSED: with this set and no signer answering, the node
+      # produces no blocks at all. Do not deploy it until tmkms is running with
+      # the real consensus key imported and the tunnel is up, in that order.
+      # Deferred until there is a dedicated signer host. Uncomment this line
+      # AND the 26659 expose block together — never one without the other.
+      # - PRIV_VALIDATOR_LADDR=tcp://0.0.0.0:26659
+
+    expose:
+      # RPC and LCD go to `edge` only: the request filter (earth-edge, below)
+      # is the one service the public hostnames reach, and the only one these
+      # ports are published to. Nothing is published on a provider port.
+      # Verified serving before the mapped ports were removed, because dropping
+      # them is a structural change and cannot be undone in place.
+      #
+      # A published service is a name inside the lease, not a firewall: any
+      # container in this deployment can still dial node:26657 (the relayer
+      # does). What keeps public traffic on the filter is Cloudflare's Public
+      # Hostnames pointing at edge:*, never node:* (akash/README.md, "Check
+      # from outside" proves it: tx_search must come back refused).
+      #
+      # LCD. Not `as: 80`: that asks the provider for an HTTP ingress on a
+      # generated hostname, and on the first lease of this deployment the pod
+      # went ready and served RPC while the hostname returned nginx 404 for ten
+      # minutes — indistinguishable from a hostname never registered. Mapped
+      # ports came up immediately.
+      - port: 1317
+        as: 1317
+        to:
+          - service: edge
+      - port: 26657
+        as: 26657
+        to:
+          - service: edge
+      # Consensus signer. This socket cannot authenticate whoever connects, so
+      # anyone who reaches it can ask the KMS to sign votes the validator never
+      # cast. Never give this one `global: true`, not even briefly while
+      # debugging -- but note that `to: service: cloudflared` is not itself the
+      # protection. It removes the provider port; it does not decide who may
+      # come down the tunnel. That is the Access policy on the hostname; see
+      # akash/REMOTE_SIGNER.md.
+      #
+      # The tunnel's ingress addresses this by service name (tcp://node:26659),
+      # resolved by the lease's internal DNS, so a pod address that changes
+      # across redeploys costs nothing.
+      # - port: 26659
+      #   as: 26659
+      #   to:
+      #     - service: cloudflared
+      #
+      # p2p. `global: true` and a provider port, not the tunnel: peers speak
+      # CometBFT's own protocol over raw TCP, and cloudflared serves HTTP to
+      # browsers. A tunnelled 26656 would be reachable and useless.
+      #
+      # The provider maps this to a port of its choosing, so once the lease is
+      # up, read the assigned host:port from the lease status and set
+      # EXTERNAL_ADDRESS to it. Skip that and the node advertises its pod
+      # address to every peer it meets, which no one outside the cluster can
+      # dial — it will connect out and never be connectable.
+      #
+      # Adding this port is a structural change: it cannot be applied to a
+      # running lease with PUT, so it costs a lease replacement, and closing
+      # this lease destroys the volume — genesis, the validator's consensus key,
+      # every account. Do it as part of the genesis cutover, while there is no
+      # state worth keeping.
+      - port: 26656
+        as: 26656
+        to:
+          - global: true
+      # gRPC (9090) stays unexposed: everything here speaks REST.
+
+    params:
+      storage:
+        data:
+          # Genesis, the validator's consensus key, and all chain state.
+          mount: /data
+          readOnly: false
+
+  # --- the request filter ---------------------------------------------------
+  # earth-edge (edge/ in this repo): the public RPC and LCD pass through
+  # it and only it. It serves an allowlist of what the wallets, the web app,
+  # the backend, `earthd --node` and state sync call; decodes each request
+  # exactly as CometBFT and the gateway would and forwards one it wrote
+  # itself; caps how many expensive calls (simulate, raw store reads, the tx
+  # search) reach the signer at once; and logs no request (NO_LOGS.md).
+  # akash/README.md, "Public RPC and LCD", is what it serves and why.
+  #
+  # Its own image (edge/Dockerfile: the static binary on scratch, nothing
+  # else), pinned here by digest. It changes when edge/ changes, not with a
+  # chain release; edge/conformance/chain.pin names the chain it was checked
+  # against. Its own service, so its CPU and memory are its own cgroup's and a
+  # flood it is refusing costs the signer nothing.
+  edge:
+    # PLACEHOLDER (all zeros): bin/build-edge.sh --pin builds, pushes and
+    # writes the real digest here (RELAUNCH.md 1.4); build-sdl.py refuses the
+    # placeholder. Never a tag, and not touched by the node's digest pin.
+    image: ghcr.io/zenopie/earth-network-edge@sha256:6445d2116945b2f40975f7c28746aca7e179f8feba1c0fde0f49b89b8c3f371e
+    # No command: the image's ENTRYPOINT (/earth-edge) runs as its USER,
+    # uid 65532. Not root: it parses what strangers send, and earth-edge
+    # refuses to start as root. build-sdl.py refuses a command or args here.
+    env:
+      - EDGE_RPC_UPSTREAM=http://node:26657
+      - EDGE_LCD_UPSTREAM=http://node:1317
+      - EDGE_RPC_LISTEN=:26657
+      - EDGE_LCD_LISTEN=:1317
+      # Open client connections per listener (cloudflared opens one per
+      # request in flight). ~20 KiB each, so 512 in all is ~10 MiB; a body
+      # holds its connection for at most 2 s + 128 KiB/s of its size.
+      - EDGE_MAX_CONNS=256
+      # One OS thread of Go, sized to the profile's 0.5 CPU, and a soft heap
+      # limit under its memory. Request bodies are charged to a 48 MiB byte
+      # budget (16 MiB for the backend), copies included, until answered;
+      # past it the edge answers 503 (edge/filter/body.go). A burst of
+      # 250 1 MiB broadcasts peaks at ~48 MiB of heap in the edge's test.
+      - GOMAXPROCS=1
+      - GOMEMLIMIT=160MiB
+      # EDGE_BACKEND_AUTH_SHA256 is added by bin/build-sdl.py: the SHA-256 of
+      # the backend's Authorization header (from CHAIN_EDGE_TOKEN in .env),
+      # never the token. Requests carrying it may use a few slots of each
+      # class reserved for the backend, so a public flood cannot starve gas
+      # grants or the indexer (R5-E-7).
+    expose:
+      - port: 26657
+        as: 26657
+        to:
+          - service: cloudflared
+      - port: 1317
+        as: 1317
+        to:
+          - service: cloudflared
+
+  # --- the tunnel ----------------------------------------------------------
+  # Dials out to Cloudflare, so it needs no inbound port and nothing is exposed
+  # for it. One connector serves every hostname because both origins are in this
+  # deployment and reachable by service name — which is exactly the case where a
+  # single tunnel is correct. Tunnel replicas are chosen by proximity with no
+  # traffic steering, so connectors that could reach different origins would
+  # black-hole a share of requests non-deterministically.
+  #
+  # Public Hostnames are configured on Cloudflare's side, pointing at the
+  # filter, never at the node:
+  #   lcd.*  -> http://edge:1317
+  #   rpc.*  -> http://edge:26657
+  #
+  # The backend has its own tunnel in its own repo; one tunnel per deployment,
+  # because a tunnel's replicas are chosen by proximity with no traffic
+  # steering, so connectors reaching different origins would black-hole traffic.
+  # IBC relayer. OFF by default — see node/relayer.sh.
+  #
+  # Same image as the node, deliberately: one image is one digest to pin
+  # and one artefact to reason about. The relayer binary is just a second entry
+  # point in it (node/Dockerfile).
+  #
+  # Co-locating this with the validator is safe in a way nothing else in this
+  # repo is. A relayer cannot forge packets or move funds — it only submits
+  # proofs both chains verify themselves — so its key pays gas and holds nothing
+  # else. The failure mode is delay, not theft.
+  relayer:
+    # The node's image, pinned with it by bin/build-node.sh --pin.
+    image: ghcr.io/zenopie/earth-network-node@sha256:543f89f3caf71d06847faf76bd9191decb29ac440e3b47dea8160c0e5792d1cf  # FROM ghcr.io/zenopie/earth-network-chain@sha256:8ad1e17a55ef06efbd68356fea9f0f1af3fb54ee517fb8ebd49f247de670b711
+    command:
+      - /usr/local/bin/relayer.sh
+    env:
+      # The switch. Anything other than "true" and the container idles.
+      # Off while the chain is being re-established: a reset takes the IBC
+      # clients, connections and channels with it, and /data/relayer with the
+      # volume, so there is nothing left for it to relay. It would run and log
+      # failures. Turn it back on, with LINK_ON_START=true for one deploy, when
+      # the link is wanted again.
+      - ENABLED=false
+      #
+      # Everything below is read only when ENABLED=true, and only the first time
+      # — the config is written once into /data/relayer and reused after that.
+      #
+      - COUNTERPARTY_CHAIN_ID=injective-888
+      - COUNTERPARTY_RPC=https://testnet.sentry.tm.injective.network:443
+      - COUNTERPARTY_PREFIX=inj
+      # Injective is Ethereum-style: coin type 60 and ethsecp256k1 keys, not the
+      # Cosmos defaults. Both are required or rly signs with the wrong key.
+      #
+      # "injective", NOT "ethermint". rly ships both, and the obvious guess is
+      # wrong: Injective defines its own account type,
+      # /injective.types.v1beta1.EthAccount, rather than reusing ethermint's
+      # /ethermint.types.v1.EthAccount. With the wrong codec rly cannot decode
+      # the account to read its sequence number, and every transaction fails
+      # before it is signed with
+      #   no concrete type registered for type URL
+      #   /injective.types.v1beta1.EthAccount against interface *types.AccountI
+      - COUNTERPARTY_COIN_TYPE=60
+      - COUNTERPARTY_EXTRA_CODECS="injective"
+      # Injective's minimum is 160000000inj per gas unit, and INJ has 18
+      # decimals. Set with headroom, as with any chain whose floor can move.
+      - COUNTERPARTY_GAS_PRICES=500000000inj
+      # Msgs per relay tx, read on every start (node/relayer.sh explains the
+      # size: earth prices result bytes, and a max-memo packet is ~168 KB).
+      - RELAYER_MAX_MSGS=10
+      # Set true for ONE deploy to build a new path, then straight back to
+      # false with the ids below filled in from
+      #   /ibc/core/connection/v1/connections/<id>
+      # Linking spends gas on both chains and is not something a container
+      # restart should retry.
+      - LINK_ON_START=false
+      #
+      # The earth <-> injective-888 path, built 2026-08-25 and pinned here.
+      # rly's config is rebuilt from env on every boot, so without these it
+      # would forget the path and link a brand new client each restart -- which
+      # is exactly what the five orphaned 07-tendermint-* clients on earth are.
+      # Pinned ids make a restart resume the existing path instead.
+      #
+      # PRIVACY RELAUNCH: these ids name clients and connections on the chain
+      # being replaced. A new genesis has no IBC state at all, so they are
+      # commented out rather than left to point at nothing. Re-link with
+      # LINK_ON_START=true for ONE deploy after launch, then pin the new ids.
+      # The relayer key needs transparent ERTH for gas.
+      # - SRC_CLIENT_ID=07-tendermint-12
+      # - DST_CLIENT_ID=07-tendermint-501
+      # - SRC_CONNECTION_ID=connection-1
+      # - DST_CONNECTION_ID=connection-407
+      # earth channel-1 <-> injective-888 channel-77143, port transfer.
+      # Names the path in rly's config and in its logs. Defaults to "earth-hub",
+      # which is wrong for any counterparty that is not the Cosmos Hub.
+      - PATH_NAME=earth-inj
+      #
+      # EARTH_GAS_PRICES defaults to 0.006uerth, just above the node's
+      # MIN_GAS_PRICES. Only set it here if you raise the node's minimum.
+      # - EARTH_GAS_PRICES=0.006uerth
+      #
+      # RELAYER_MNEMONIC is NOT set here. Everything in this file reaches the
+      # provider, and while this key only pays gas, a mnemonic in a public repo
+      # is a mnemonic on the internet. Inject it at deploy time like
+      # TUNNEL_TOKEN, with --relayer (bin/build-sdl.py).
+    expose: []
+
+  cloudflared:
+    # Pinned by digest (final audit BD-4; the backend's SDL pins the same
+    # build, audit-6 L3). This container holds TUNNEL_TOKEN and is the only path
+    # to rpc/lcd.erth.network; `latest` meant whatever was pushed last got both
+    # on the next lease or PUT. Bump deliberately, together with the backend's.
+    image: cloudflare/cloudflared:2026.9.3@sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c
+    # `cloudflared` first: Akash's `command` maps to Kubernetes `command`, which
+    # REPLACES the image entrypoint rather than appending to it. Without the
+    # binary name the container tries to exec something called `tunnel` and the
+    # service never starts — the lease reports available=0/1 with no other clue.
+    command:
+      - cloudflared
+      - tunnel
+      - --no-autoupdate
+      # Metrics on loopback only (BD-4). The metrics server also mounts Go's
+      # /debug/pprof (CPU profiles, traces, a forced GC), /config (the ingress)
+      # and /diag/*. Published on 0.0.0.0, anyone who found the provider port
+      # could read the ingress or profile the 0.1-CPU connector every wallet
+      # RPC/LCD request goes through. Check connector health with
+      # `bin/lease-logs.py --service cloudflared` and the Cloudflare dashboard.
+      # bin/build-sdl.py refuses a non-loopback --metrics.
+      - --metrics
+      - 127.0.0.1:2000
+      # NO_LOGS.md: info logs connector state only. At debug cloudflared logs
+      # each request with its headers, CF-Connecting-IP included;
+      # bin/build-sdl.py refuses debug or trace.
+      - --loglevel
+      - info
+      - run
+
+    # Kept so the manifest's shape (and a bid's port count) does not depend on
+    # the node's p2p port: Akash rejects "zero global services". Nothing listens
+    # on it outside the container's loopback, so it answers nothing.
+    expose:
+      - port: 2000
+        as: 2000
+        to:
+          - global: true
+    # TUNNEL_TOKEN is injected at deploy time from .env, like the mnemonic.
+    # Anyone holding it can attach a replica and receive this tunnel's traffic.
+    env: []
+
+profiles:
+  compute:
+    node:
+      resources:
+        # Sized from what the old node actually ran out of, not from a guess.
+        #
+        # memory 1Gi -> 4Gi. THIS is the fix. The old cgroup sat at 99.94% of
+        # 1Gi with memory.events max=322 and oom_kill=0 — never killed, just
+        # reclaiming forever, which is why kubernetes reported nothing wrong.
+        # No page cache left meant every IAVL read hit the disk: io.pressure
+        # 53%, system time 7753s against 2368s of user time. 4Gi is larger than
+        # the entire 1.8G the old volume held, so the working set fits with
+        # room over, and a state-synced node starts far smaller than that.
+        #
+        # cpu 0.5 -> 2. NOT for the steady state: cpu.pressure was 0.17%, so
+        # half a core was genuinely enough to make blocks. This is headroom for
+        # MsgRegister, whose UltraHonk passport proof is by far the most
+        # expensive thing the chain does and which the old box was explicitly
+        # never sized for — and for forking a process at all, which the old one
+        # could no longer do (`earthd version` returned SIGKILL).
+        #
+        # data 5Gi -> 20Gi. Not the cause of anything: the old volume was 36%
+        # used. But storage is part of the bid too, so growing it later costs
+        # another close-and-recreate — the one operation that destroys the
+        # chain. Buying room once is much cheaper than needing it twice.
+        #
+        # data 200Gi: this node is the archive node too (pruning=nothing and
+        # block results are kept forever, so the volume only grows). Each
+        # private tx carries ~15 KB of proof per proof, stored in the block
+        # and again in its results. Keep UNSAFE_SKIP_BACKUP=true so cosmovisor
+        # never doubles data/ on disk. Akash cannot grow a volume in place: a
+        # bigger one requires a new lease, a full replay onto it, and a
+        # validator cutover. Buy the room up front, re-check the growth rate
+        # in month one, and alert well before half full (RELAUNCH.md, "Disk").
+        cpu:
+          units: 2
+        memory:
+          size: 4Gi
+        storage:
+          # Root has to fit the shared image: earthd, the UltraHonk verifier and
+          # its libc++ runtime, plus the Python service and its dependencies.
+          - size: 4Gi
+          - name: data
+            size: 200Gi
+            attributes:
+              persistent: true
+              # beta3, not beta2: of the providers online when this was written,
+              # 41 advertised beta3 against 3 for beta2.
+              class: beta3
+
+    relayer:
+      resources:
+        # Idle when disabled; when enabled it polls two chains and submits
+        # small transactions. Neither is demanding.
+        cpu:
+          units: 0.1
+        memory:
+          size: 256Mi
+        storage:
+          - size: 512Mi
+
+    edge:
+      resources:
+        # A Go proxy: parsing and copying bytes. The node does the work it
+        # forwards, under the filter's per-class caps.
+        cpu:
+          units: 0.5
+        memory:
+          size: 192Mi
+        storage:
+          - size: 256Mi
+
+    cloudflared:
+      resources:
+        # A Go binary holding four outbound connections.
+        cpu:
+          units: 0.1
+        memory:
+          size: 128Mi
+        storage:
+          - size: 512Mi
+
+  placement:
+    dcloud:
+      pricing:
+        # Bid ceilings, not the price paid.
+        # Raised with the profile: a ceiling that fitted 0.5 cpu / 1Gi would
+        # draw no bids at 2 cpu / 4Gi / 20Gi. Still a ceiling, not the price.
+        # 40000 -> 50000 with the 200Gi volume.
+        node:
+          denom: uakt
+          amount: 50000
+        relayer:
+          denom: uakt
+          amount: 10000
+        edge:
+          denom: uakt
+          amount: 10000
+        cloudflared:
+          denom: uakt
+          amount: 10000
+
+deployment:
+  node:
+    dcloud:
+      profile: node
+      # MUST stay 1. A second replica is not a second node on this network; it
+      # is a second chain booting the same genesis with its own validator key,
+      # diverging from the first block it signs.
+      count: 1
+  relayer:
+    dcloud:
+      profile: relayer
+      count: 1
+  edge:
+    dcloud:
+      profile: edge
+      count: 1
+  cloudflared:
+    dcloud:
+      profile: cloudflared
+      count: 1
