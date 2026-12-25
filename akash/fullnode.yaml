@@ -102,10 +102,15 @@ services:
       # --- peers ------------------------------------------------------------
       # No state sync, deliberately: this node holds the history from block 1.
       # STATESYNC_* would floor it at the trust height.
-      # Keep the validator private (never gossip its P2P address via PEX) and
-      # cap redial backoff at 30s so persistent peering never hits CometBFT's
-      # 24.6h exponential backoff cutoff (audit H-7).
-      - PERSISTENT_PEERS=6ad7347a1e15cc3a247347e152fee9fdd7ed2440@provider.h6i-dedicated.eu-se-1.digitalfrontier.so:31694
+      # Keep the validator private (never gossip its P2P address via PEX), pin
+      # it as unconditional, and cap redial backoff at 30s (audit H-7).
+      # IMPORTANT: use a literal IP, NEVER the provider's round-robin DNS
+      # hostname (3 A records: .210/.211/.212). CometBFT's AddPersistentPeers
+      # and DialPeersAsync resolve DNS separately and IsPeerPersistent compares
+      # literal IPs — a mismatch makes peer.IsPersistent() return false so the
+      # node silently stops redialing after any TCP EOF!
+      - PERSISTENT_PEERS=6ad7347a1e15cc3a247347e152fee9fdd7ed2440@77.76.13.212:31694
+      - EARTHD_P2P_UNCONDITIONAL_PEER_IDS=6ad7347a1e15cc3a247347e152fee9fdd7ed2440
       - EARTHD_P2P_PRIVATE_PEER_IDS=6ad7347a1e15cc3a247347e152fee9fdd7ed2440
       - EARTHD_P2P_PERSISTENT_PEERS_MAX_DIAL_PERIOD=30s
       #
